@@ -422,7 +422,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
             switch ((int)op) {
                 case 0: inst->volume = min(1.0,max(0.0,value)); break;
                 case 1: inst->pan    = min(1.0,max(-1.0,value)); break;
-                case 2: inst->pitch  = max(100.0/inst->sound->frequency,value); break;
+                case 2: inst->pitch  = max(100.0/inst->sound->frequency,min(256.0,value)); break;
                 case 5: inst->loop_a = (int)value; break;
                 case 6: inst->loop_b = (int)value; break;
                 case 9: inst->loop_c = (int)value; break;
@@ -438,7 +438,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
     switch ((int)op) {
         case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
         case 1: sound_resources[(int)index].pan    = min(1.0,max(-1.0,value)); break;
-        case 2: sound_resources[(int)index].pitch  = max(100.0/sound_resources[(int)index].frequency,value); break;
+        case 2: sound_resources[(int)index].pitch  = max(100.0/sound_resources[(int)index].frequency,min(256.0,value)); break;
         case 5: sound_resources[(int)index].loop_a = (int)value; break;
         case 6: sound_resources[(int)index].loop_b = (int)value; break;
         case 9: sound_resources[(int)index].loop_c = (int)value; break;
@@ -464,7 +464,7 @@ GMREAL __dsound_getter(double index, double op) {
                 case 6: return (double)inst->loop_b;
                 case 7: return (double)inst->sound->frequency;
                 case 8: return (double)inst->sound->length;
-                case 9: return (double)inst->loop_c;
+                case 9: return (double)inst->loop_count;
                 case 11: return (double)dsound_get_position(inst);
             }
         }
@@ -580,10 +580,8 @@ double floorpo2(double val) {
 }
 
 double pitch_shifter(double pitch) {
-    //if (pitch<1.0) return pitch * floorpo2(1.0/pitch);    
     return pitch / floorpo2(pitch);
 }
-
 
 void dsound_hook() {
     //hooks runner and disables 'preload' on all sound resources
@@ -639,8 +637,8 @@ void dsound_init() {
         MAX_SAMPLE_RATE = dscaps.dwMaxSecondarySampleRate;
         
         //create master mixer buffer and the tertiary copy buffer
-        BUFFERSAFE = (int)(SYSTEM_SAMPLE_RATE / 10.0);
-        BUFFERLENGTH = BUFFERSAFE * 4;
+        BUFFERSAFE = (int)(SYSTEM_SAMPLE_RATE * (50.0 / 1000.0));
+        BUFFERLENGTH = SYSTEM_SAMPLE_RATE;
         
         /*vibe_check(Device->CreateSoundBuffer(
             describe_buffer(
@@ -653,7 +651,7 @@ void dsound_init() {
         ));
         vibe_check(SecondaryBuffer->Play(0, 0, DSBPLAY_LOOPING));*/
         
-        TertiaryBuffer = (int16_t*)malloc(BUFFERSAFE * sizeof(int16_t) * 2);
+        TertiaryBuffer = (int16_t*)malloc(BUFFERLENGTH * sizeof(int16_t) * 2);
     
     
     //set up timer callback
@@ -700,12 +698,12 @@ void dsound_thread_update() {
                 //upkeep instance fading
             }
             
-            dsound_mixer_thread(inst);
-            
             if (SET_SCHEDULER) {
                 double pitch_final = inst->sound->pitch * inst->pitch;
                 inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
             }
+            
+            dsound_mixer_thread(inst);
         }
     }
 }
@@ -721,18 +719,20 @@ void dsound_frame_update(int frame_ms) {
         if (inst->exists) {            
             inst->age++;
             if (SET_SCHEDULER) {
-                //if the instance is scheduled, start it
-                if (inst->scheduled) {
-                    inst->scheduled = false;
-                    dsound_inst_start(inst);
-                }
-                
                 //update buffer properties
                 double volume_final = inst->sound->volume * inst->volume * VOLUME;
                 double pan_final = inst->sound->pan + inst->pan;
+                double pitch_final = inst->sound->pitch * inst->pitch;
                 
                 inst->buffer->SetVolume(dsound_volume_formula(volume_final));
                 inst->buffer->SetPan(dsound_pan_formula(pan_final));
+                
+                //if the instance is scheduled, start it
+                if (inst->scheduled) {
+                    inst->scheduled = false;
+                    inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
+                    dsound_inst_start(inst);
+                }                
             }            
         }
     }
@@ -1195,7 +1195,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
         describe_buffer(
             DSBCAPS_GLOBALFOCUS | DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_CTRLPAN | DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLFREQUENCY,
             describe_format(sound->frequency, 2, 16),
-            BUFFERLENGTH * 4
+            BUFFERLENGTH * 2 * 2
         ),
         &secbuffer,
         NULL
@@ -1478,7 +1478,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //make sure we don't write too much data
-        int samples = min(BUFFERSAFE, play_head + BUFFERSAFE - write_head);        
+        int buffer_amt = (int)(BUFFERSAFE * max(1,pitch_shifter(inst->pitch)));
+        int samples = min(BUFFERSAFE, play_head + buffer_amt - write_head);        
     
         //make sure we also aren't running too fast
         if (samples <= 0) return;
