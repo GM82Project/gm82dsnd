@@ -976,7 +976,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         sample_count = (data_length / channels) / (bits / 8);
         
         data16 = (int16_t*)data;
-        sample_buffer = (float*)malloc(sample_count * 2 * sizeof(float));
+        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
         
         if (bits == 8) {
             if (channels == 1) REPEAT(i, sample_count) {
@@ -1022,7 +1022,8 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         data_length = sample_count * channels * 2;
         
         data16 = ogg_data;
-        sample_buffer = (float*)malloc(sample_count * 2 * sizeof(float));
+        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
+        //TODO: mono -> stereo
         REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
@@ -1056,7 +1057,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         sample_count = info.samples / channels;
         
         data16 = (int16_t*)info.buffer;
-        sample_buffer = (float*)malloc(sample_count * 2 * sizeof(float));
+        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
         REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
@@ -1127,7 +1128,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         sample_count = data_length / 4;
         
         data16 = (int16_t*)data;
-        sample_buffer = (float*)malloc(sample_count * 2 * sizeof(float));
+        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
         REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
@@ -1489,7 +1490,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
         if (samples <= 0) return;
     
     
-    //TIME TO MIX
+// START MIXER --------------------------------------------------------------//
     
         double
             mix_left,
@@ -1517,7 +1518,20 @@ void dsound_mixer_thread(SoundInstance* inst) {
         
         int count = max(1, (int)floor(inst->pitch));
         double stride = (inst->pitch) / count;
-            
+        
+        //write sentinel sample depending on what operation we are doing
+        if (inst->looping) {
+            data[length] = data[0];
+            data[length+1] = data[1];
+        } else {
+            data[length] = 0;
+            data[length+1] = 0;
+        }
+        
+        //TODO: reduce loop size when approaching EOF from either direction
+        //TODO: separate loop into backwards and forwards loops
+        //TODO: reduce iterations to reduce precision at very large speeds
+        
         REPEAT(sample,samples) {
             mix_left = 0;
             mix_right = 0;
@@ -1533,7 +1547,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 
                 float new_left, new_right;
                 
-                //TODO: needs a bounds check on the last sample (maybe add a sentinel sample on load with a copy of sample 0?)
                 //TODO: check why sounds playing backwards can't loop properly
                 REPEAT(count) {
                     
@@ -1554,7 +1567,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
                         pc -= inst->loop_b - inst->loop_a;
                         inst->loop_count += 1;
                     }
-                    if (upkeep_looping_bck && pc <= inst->loop_a) {
+                    if (upkeep_looping_bck && pc < inst->loop_a) {
                         pc += inst->loop_b - inst->loop_a;
                         inst->loop_count += 1;
                     }
@@ -1563,7 +1576,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 mix_left /= count;
                 mix_right /= count; 
             } else {
-                //TODO: sound data done; mark instance as dying                
+                //TODO: sound data done; mark instance as dying
+                //TODO: move this to the loop count reducer up there
             }
             
             TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
@@ -1577,7 +1591,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
             //todo: mark it as "done" and wait for the play cursor to hit the write area to stop the buffer
         }
     
-    //END TIME TO MIX    
+    
+// END MIXER ----------------------------------------------------------------//
     
     
     //acquire secondary buffer
@@ -1599,10 +1614,10 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     //copy data to both chunks of secondary buffer
         memcpy(lock_chunk1, TertiaryBuffer, lock_size1);
-        //note to future renex: Tertiary is u16 so the addition of a lock size in bytes ends up doubled
+        //note to future renex: pointer addition is sized!
         //thanks floogle
         if (lock_chunk2 != NULL) 
-            memcpy(lock_chunk2, TertiaryBuffer + lock_size1 / 2, lock_size2);
+            memcpy(lock_chunk2, (char*)TertiaryBuffer + lock_size1, lock_size2);
     
     
     //relinquish secondary buffer
