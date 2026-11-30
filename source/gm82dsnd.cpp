@@ -181,7 +181,7 @@ extern void debug_message(const wchar_t* msg, int value) {
         SoundResource* sound;
         LPDIRECTSOUNDBUFFER buffer;
         int write_cursor;
-        int play_cursor;
+        double play_cursor;
         int index;
         int age;
         int loop_a;
@@ -422,7 +422,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
             switch ((int)op) {
                 case 0: inst->volume = min(1.0,max(0.0,value)); break;
                 case 1: inst->pan    = min(1.0,max(-1.0,value)); break;
-                case 2: inst->pitch  = max(100.0/inst->sound->frequency,min(256.0,value)); break;
+                case 2: inst->pitch  = value; break;
                 case 5: inst->loop_a = (int)value; break;
                 case 6: inst->loop_b = (int)value; break;
                 case 9: inst->loop_c = (int)value; break;
@@ -438,7 +438,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
     switch ((int)op) {
         case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
         case 1: sound_resources[(int)index].pan    = min(1.0,max(-1.0,value)); break;
-        case 2: sound_resources[(int)index].pitch  = max(100.0/sound_resources[(int)index].frequency,min(256.0,value)); break;
+        case 2: sound_resources[(int)index].pitch  = value; break;
         case 5: sound_resources[(int)index].loop_a = (int)value; break;
         case 6: sound_resources[(int)index].loop_b = (int)value; break;
         case 9: sound_resources[(int)index].loop_c = (int)value; break;
@@ -700,7 +700,7 @@ void dsound_thread_update() {
             
             if (SET_SCHEDULER) {
                 double pitch_final = inst->sound->pitch * inst->pitch;
-                inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
+                //inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
             }
             
             dsound_mixer_thread(inst);
@@ -730,7 +730,7 @@ void dsound_frame_update(int frame_ms) {
                 //if the instance is scheduled, start it
                 if (inst->scheduled) {
                     inst->scheduled = false;
-                    inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
+                    //inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
                     dsound_inst_start(inst);
                 }                
             }            
@@ -1207,7 +1207,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     
     secbuffer->SetVolume(dsound_volume_formula(volume_final));
     secbuffer->SetPan(dsound_pan_formula(pan_final));
-    secbuffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * sound->frequency));
+    //secbuffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * sound->frequency));
     
     SoundInstance* inst = &sound_instances[kind][dsound_get_free_instance(kind)];
     inst->sound = sound;
@@ -1432,18 +1432,22 @@ void dsound_setpause_kind(int kind, bool paused) {
 int dsound_get_position(SoundInstance* inst) {
     //returns buffer position in samples
     
-    return inst->play_cursor;
+    return (int)inst->play_cursor;
 }
 
 void dsound_set_position(SoundInstance* inst, int position) {
     //sets buffer position in samples
     
-    inst->play_cursor = (max(0,min((DWORD)position, inst->sound->length-1)));
+    inst->play_cursor = (int)(max(0,min((DWORD)position, inst->sound->length-1)));
 }
 
 #pragma endregion
 //---------------------------------------------------------------------------//
 #pragma region mixer
+
+float lerp(float a, float b, float f) {
+    return (a * (1.0 - f)) + (b * f);
+}
 
 void dsound_mixer_thread(SoundInstance* inst) {
     //mixes one active instance into its dsound buffer
@@ -1478,8 +1482,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //make sure we don't write too much data
-        int buffer_amt = (int)(BUFFERSAFE * max(1,pitch_shifter(inst->pitch)));
-        int samples = min(BUFFERSAFE, play_head + buffer_amt - write_head);        
+        //int buffer_amt = (int)(BUFFERSAFE * max(1,pitch_shifter(inst->pitch)));
+        int samples = min(BUFFERSAFE, play_head + BUFFERSAFE - write_head);        
     
         //make sure we also aren't running too fast
         if (samples <= 0) return;
@@ -1494,71 +1498,81 @@ void dsound_mixer_thread(SoundInstance* inst) {
             
         float* data = inst->sound->buffer;
         int length = inst->sound->length;
-        int pc = inst->play_cursor;
+        double pc = inst->play_cursor;
         
-        bool upkeep_looping = (
-            inst->looping && (
+        bool upkeep_looping_fwd = (
+            inst->looping &&
+            inst->pitch > 0 && (
+                inst->loop_count < inst->loop_c ||
+                inst->loop_c == 0
+            )
+        );
+        bool upkeep_looping_bck = (
+            inst->looping &&
+            inst->pitch < 0 && (
                 inst->loop_count < inst->loop_c ||
                 inst->loop_c == 0
             )
         );
         
-        int stride;
-        
-        /*if (inst->pitch<1.0) {
-            stride = (int)floorpo2(1.0/inst->pitch);
+        int count = max(1, (int)floor(inst->pitch));
+        double stride = (inst->pitch) / count;
             
-            int counter = 0;
+        REPEAT(sample,samples) {
+            mix_left = 0;
+            mix_right = 0;
             
-            REPEAT(sample,samples) {
-                TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * data[pc*2 + 0]);
-                TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * data[pc*2 + 1]);
+            if (pc<length-1) {                  
+                int addr;
+                float frac;
                 
-                counter += 1;
-                if (counter == stride) {
-                    counter = 0;
-                    pc += 1;
+                addr = ((int)pc)*2;
                 
-                    //TODO: backward direction logic
-                    if (upkeep_looping && pc >= inst->loop_b) {
-                        pc = inst->loop_a;
+                float old_left = data[addr + 0];
+                float old_right = data[addr + 1];
+                
+                float new_left, new_right;
+                
+                //TODO: needs a bounds check on the last sample (maybe add a sentinel sample on load with a copy of sample 0?)
+                //TODO: check why sounds playing backwards can't loop properly
+                REPEAT(count) {
+                    
+                    new_left = data[addr + 2];
+                    new_right = data[addr + 3];
+                    
+                    frac = (float)fmod(pc,1);
+                    mix_left += lerp(old_left, new_left, frac);
+                    mix_right += lerp(old_right, new_right, frac);
+                    
+                    old_left = new_left;
+                    old_right = new_right;
+                    
+                    pc += stride;
+                    addr = ((int)pc)*2;
+                    
+                    if (upkeep_looping_fwd && pc >= inst->loop_b) {
+                        pc -= inst->loop_b - inst->loop_a;
+                        inst->loop_count += 1;
+                    }
+                    if (upkeep_looping_bck && pc <= inst->loop_a) {
+                        pc += inst->loop_b - inst->loop_a;
                         inst->loop_count += 1;
                     }
                 }
+                
+                mix_left /= count;
+                mix_right /= count; 
+            } else {
+                //TODO: sound data done; mark instance as dying                
             }
-        } else*/ {
-            stride = (int)floorpo2(inst->pitch);
-                
-            REPEAT(sample,samples) {
-                mix_left = 0;
-                mix_right = 0;
-                
-                if (pc<length) {                
-                    REPEAT(stride) {
-                        mix_left  += data[pc*2 + 0];
-                        mix_right += data[pc*2 + 1];
-                        pc += 1;
-                        
-                        //TODO: backward direction logic
-                        if (upkeep_looping && pc >= inst->loop_b) {
-                            pc = inst->loop_a;
-                            inst->loop_count += 1;
-                        }
-                    }
-                    
-                    mix_left /= stride;
-                    mix_right /= stride; 
-                } else {
-                    //TODO: sound data done; mark instance as dying                
-                }
-                
-                TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
-                TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);
-            }
+            
+            TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
+            TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);
         }
+        
         inst->play_cursor = pc;
         
-        if (inst->play_cursor>=inst->sound->length) {
+        if (inst->play_cursor >= inst->sound->length) {
             inst->playing = false;
             //todo: mark it as "done" and wait for the play cursor to hit the write area to stop the buffer
         }
