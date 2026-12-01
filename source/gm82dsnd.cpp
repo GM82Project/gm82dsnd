@@ -101,6 +101,10 @@ float lerp(float a, float b, float f) {
     return (a * (1.0 - f)) + (b * f);
 }
 
+double sqr(double x) {
+    return x * x;
+}
+
 #pragma endregion
 //---------------------------------------------------------------------------//
 #pragma region types and globals
@@ -218,7 +222,7 @@ float lerp(float a, float b, float f) {
     #define RESOURCE_COUNT  100000
     #define INSTANCE_COUNT  100
     #define NUM_KINDS       8
-    #define MAX_PITCH       10000
+    #define MAX_PITCH       1000.0
 
 
 //mixer
@@ -428,7 +432,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
             switch ((int)op) {
                 case 0: inst->volume = min(1.0,max(0.0,value)); break;
                 case 1: inst->pan    = min(1.0,max(-1.0,value)); break;
-                case 2: inst->pitch  = min(MAX_PITCH,max(-max_pitch,value)); break;
+                case 2: inst->pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
                 case 5: inst->loop_a = (int)value; break;
                 case 6: inst->loop_b = (int)value; break;
                 case 9: inst->loop_c = (int)value; break;
@@ -444,7 +448,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
     switch ((int)op) {
         case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
         case 1: sound_resources[(int)index].pan    = min(1.0,max(-1.0,value)); break;
-        case 2: sound_resources[(int)index].pitch  = min(MAX_PITCH,max(-max_pitch,value)); break;
+        case 2: sound_resources[(int)index].pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
         case 5: sound_resources[(int)index].loop_a = (int)value; break;
         case 6: sound_resources[(int)index].loop_b = (int)value; break;
         case 9: sound_resources[(int)index].loop_c = (int)value; break;
@@ -1519,7 +1523,9 @@ void dsound_mixer_thread(SoundInstance* inst) {
         );
         
         int count = max(1, (int)floor(inst->pitch / floorpo2(inst->pitch / 8.0)));
-        double stride = (inst->pitch) / count;        
+        double stride = (inst->pitch) / count;
+
+        mix_normal = (1.0-sqr(inst->pitch/MAX_PITCH)) / count;
         
         //write sentinel sample depending on what operation we are doing
         if (inst->looping) {
@@ -1536,65 +1542,68 @@ void dsound_mixer_thread(SoundInstance* inst) {
             mix_left = 0;
             mix_right = 0;
             
-            if (pc<length-1) {                  
-                int addr;
-                float frac;
-                
-                addr = ((int)pc)*2;
-                
-                float old_left = data[addr + 0];
-                float old_right = data[addr + 1];
-                
-                float new_left, new_right;
-                
-                //TODO: check why sounds playing backwards can't loop properly
-                if (stride > 0) REPEAT(count) {
-                    
-                    new_left = data[addr + 2];
-                    new_right = data[addr + 3];
-                    
-                    frac = (float)fmod(pc,1);
-                    mix_left += lerp(old_left, new_left, frac);
-                    mix_right += lerp(old_right, new_right, frac);
-                    
-                    old_left = new_left;
-                    old_right = new_right;
-                    
-                    pc += stride;
-                    
-                    if (upkeep_looping && pc >= inst->loop_b) {
-                        pc = fmod(pc - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a;
-                        inst->loop_count += 1;
-                    }
+            if (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0) {            
+                if (pc<length-1) {                  
+                    int addr;
+                    float frac;
                     
                     addr = ((int)pc)*2;
-                } else REPEAT(count) {
                     
-                    new_left = data[addr + 2];
-                    new_right = data[addr + 3];
+                    float old_left = data[addr + 0];
+                    float old_right = data[addr + 1];
                     
-                    frac = (float)fmod(pc,1);
-                    mix_left += lerp(old_left, new_left, frac);
-                    mix_right += lerp(old_right, new_right, frac);
+                    float new_left, new_right;
                     
-                    old_left = new_left;
-                    old_right = new_right;
-                    
-                    pc += stride;
-                    
-                    if (upkeep_looping && pc < inst->loop_a) {
-                        //TODO: backwards fmod
-                        pc += inst->loop_b - inst->loop_a;
-                        inst->loop_count += 1;
+                    //TODO: check why sounds playing backwards can't loop properly
+                    if (stride > 0) REPEAT(count) {
+                        
+                        new_left = data[addr + 2];
+                        new_right = data[addr + 3];
+                        
+                        frac = (float)fmod(pc,1);
+                        mix_left += lerp(old_left, new_left, frac);
+                        mix_right += lerp(old_right, new_right, frac);
+                        
+                        old_left = new_left;
+                        old_right = new_right;
+                        
+                        pc += stride;
+                        
+                        if (upkeep_looping && pc >= inst->loop_b) {
+                            pc = fmod(pc - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a;
+                            inst->loop_count += 1;
+                        }
+                        
+                        addr = ((int)pc)*2;
+                    } else REPEAT(count) {
+                        
+                        new_left = data[addr + 2];
+                        new_right = data[addr + 3];
+                        
+                        frac = (float)fmod(pc,1);
+                        mix_left += lerp(old_left, new_left, frac);
+                        mix_right += lerp(old_right, new_right, frac);
+                        
+                        old_left = new_left;
+                        old_right = new_right;
+                        
+                        pc += stride;
+                        
+                        if (upkeep_looping && pc < inst->loop_a) {
+                            //TODO: backwards fmod
+                            pc += inst->loop_b - inst->loop_a;
+                            inst->loop_count += 1;
+                        }
+                        
+                        addr = ((int)pc)*2;
                     }
                     
-                    addr = ((int)pc)*2;
+                    mix_left *= mix_normal;
+                    mix_right *= mix_normal; 
+                } else {
+                    //TODO: sound data done; mark instance as dying
+                    //TODO: move this to the loop count reducer up there
                 }
-                mix_left /= count;
-                mix_right /= count; 
-            } else {
-                //TODO: sound data done; mark instance as dying
-                //TODO: move this to the loop count reducer up there
             }
             
             TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
