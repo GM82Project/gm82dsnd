@@ -439,6 +439,17 @@
 					"returntype": 2
 				},
 				{
+					"name": "sound_kind_get_pan",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "sound_kind_get_pan",
+					"hidden": false,
+					"argtypes": [
+						2
+					],
+					"returntype": 2
+				},
+				{
 					"name": "sound_kind_instance_list",
 					"extname": "",
 					"calltype": 2,
@@ -882,22 +893,22 @@
 					"hidden": false
 				},
 				{
-					"name": "dsound_precision_high",
+					"name": "mixer_precision_high",
 					"value": "2",
 					"hidden": false
 				},
 				{
-					"name": "dsound_precision_low",
+					"name": "mixer_precision_low",
 					"value": "0",
 					"hidden": false
 				},
 				{
-					"name": "dsound_precision_medium",
+					"name": "mixer_precision_medium",
 					"value": "1",
 					"hidden": false
 				},
 				{
-					"name": "dsound_precision_ultra",
+					"name": "mixer_precision_ultra",
 					"value": "3",
 					"hidden": false
 				},
@@ -1156,8 +1167,33 @@
 					"extname": "",
 					"calltype": 12,
 					"helpline": "",
-					"hidden": false,
+					"hidden": true,
 					"argtypes": [
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "__dsound_kind_getter",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": [
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "__dsound_kind_setter",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": [
+						2,
 						2,
 						2
 					],
@@ -1221,7 +1257,7 @@
 					"extname": "",
 					"calltype": 12,
 					"helpline": "",
-					"hidden": false,
+					"hidden": true,
 					"argtypes": [
 						2,
 						2

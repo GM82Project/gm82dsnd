@@ -223,6 +223,7 @@ double sqr(double x) {
     #define INSTANCE_COUNT  100
     #define NUM_KINDS       8
     #define MAX_PITCH       1000.0
+    #define ITD_OFFSET      0.000660
 
 
 //mixer
@@ -436,7 +437,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
         if (dsound_instance_from_iid((int)index, &kind, &iid, &inst)) {
             switch ((int)op) {
                 case 0: inst->volume = min(1.0,max(0.0,value)); break;
-                case 1: inst->pan    = min(1.0,max(-1.0,value)); break;
+                case 1: inst->pan    = min(2.0,max(-2.0,value)); break;
                 case 2: inst->pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
                 case 5: inst->loop_a = (int)value; break;
                 case 6: inst->loop_b = (int)value; break;
@@ -452,7 +453,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
     
     switch ((int)op) {
         case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
-        case 1: sound_resources[(int)index].pan    = min(1.0,max(-1.0,value)); break;
+        case 1: sound_resources[(int)index].pan    = min(2.0,max(-2.0,value)); break;
         case 2: sound_resources[(int)index].pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
         case 5: sound_resources[(int)index].loop_a = (int)value; break;
         case 6: sound_resources[(int)index].loop_b = (int)value; break;
@@ -592,6 +593,26 @@ GMREAL __dsound_kindprec(double dkind, double dprec) {
         case 1: KIND_PRECISION[kind] = 4.0; break;
         case 2: KIND_PRECISION[kind] = 16.0; break;
         case 3: KIND_PRECISION[kind] = 64.0; break;
+    }
+    
+    return 0;
+}
+
+GMREAL __dsound_kind_setter(double dkind, double op, double value) {
+    switch ((int)op) {
+        case 0: KIND_VOLUME[(int)dkind] = min(1.0,max(0.0,value)); break;
+        case 1: KIND_PAN[(int)dkind]    = min(2.0,max(-2.0,value)); break;
+        case 2: KIND_PITCH[(int)dkind]  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
+    }
+    
+    return 0;
+}
+
+GMREAL __dsound_kind_getter(double index, double op) {
+    switch ((int)op) {
+        case 0: return KIND_VOLUME[(int)index];
+        case 1: return KIND_PAN[(int)index];
+        case 2: return KIND_PITCH[(int)index];
     }
     
     return 0;
@@ -754,9 +775,9 @@ void dsound_frame_update(int frame_ms) {
             inst->age++;
             if (SET_SCHEDULER) {
                 //update buffer properties
-                double volume_final = inst->sound->volume * inst->volume * VOLUME;
-                double pan_final = inst->sound->pan + inst->pan;
-                double pitch_final = inst->sound->pitch * inst->pitch;
+                double volume_final = KIND_VOLUME[inst->sound->kind] * inst->sound->volume * inst->volume * VOLUME;
+                double pan_final = max(-2.0,min(2.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan))*0.5;
+                //double pitch_final = inst->sound->pitch * inst->pitch;
                 
                 inst->buffer->SetVolume(dsound_volume_formula(volume_final));
                 inst->buffer->SetPan(dsound_pan_formula(pan_final));
@@ -1235,8 +1256,8 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
         NULL
     ));
     
-    double volume_final = sound->volume * min(1.0,max(0.0,vol)) * VOLUME;
-    double pan_final = sound->pan + pan;
+    double volume_final = KIND_VOLUME[sound->kind] * sound->volume * min(1.0,max(0.0,vol)) * VOLUME;
+    double pan_final = max(-2.0,min(2.0,KIND_PAN[sound->kind] + sound->pan + pan))*0.5;
     double pitch_final = sound->pitch * pitch;
     
     secbuffer->SetVolume(dsound_volume_formula(volume_final));
@@ -1551,10 +1572,12 @@ void dsound_mixer_thread(SoundInstance* inst) {
             )
         );
         
-        int count = max(1, (int)floor(inst->pitch / floorpo2(inst->pitch / KIND_PRECISION[inst->sound->kind])));
-        double stride = (inst->pitch) / count;
+        double pitch_final = KIND_PITCH[inst->sound->kind] * inst->sound->pitch * inst->pitch;
+        
+        int count = max(1, (int)floor(pitch_final / floorpo2(pitch_final / KIND_PRECISION[inst->sound->kind])));
+        double stride = pitch_final / count;
 
-        mix_normal = (1.0 - sqr(inst->pitch / MAX_PITCH)) / count;
+        mix_normal = (1.0 - sqr(pitch_final / MAX_PITCH)) / count;
         
         //write sentinel sample depending on what operation we are doing
         if (inst->looping) {
@@ -1567,19 +1590,25 @@ void dsound_mixer_thread(SoundInstance* inst) {
         
         //TODO: reduce loop size when approaching EOF from either direction
         
+        double pan_final=max(-1.0,min(1.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan));
+        
+        //TODO: itd causes clicks when changing the pan quickly
+        float itd = (pan_final) * ITD_OFFSET * inst->sound->frequency;
+        
         REPEAT(sample,samples) {
             mix_left = 0;
             mix_right = 0;
             
             if (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0) {            
                 if (pc<length-1) {                  
-                    int addr;
+                    int addr,addr_r;
                     float frac;
                     
                     addr = ((int)pc)*2;
+                    addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
                     
                     float old_left = data[addr + 0];
-                    float old_right = data[addr + 1];
+                    float old_right = data[addr_r + 1];
                     
                     float new_left, new_right;
                     
@@ -1587,7 +1616,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
                     if (stride > 0) REPEAT(count) {
                         
                         new_left = data[addr + 2];
-                        new_right = data[addr + 3];
+                        new_right = data[addr_r + 3];
                         
                         frac = (float)fmod(pc,1);
                         mix_left += lerp(old_left, new_left, frac);
@@ -1604,6 +1633,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
                         }
                         
                         addr = ((int)pc)*2;
+                        addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
                     } else REPEAT(count) {
                         
                         new_left = data[addr + 2];

@@ -603,7 +603,7 @@
     var __snd,__list,__i;
     
     if (!sound_exists(argument1)) {
-        __dsound_error(sound_background_crossfade,"Sound with index ("+string(argument1)+") doesn't exist.")
+        __dsound_error("sound_background_crossfade","Sound with index ("+string(argument1)+") doesn't exist.")
         return noone
     }
     
@@ -676,17 +676,61 @@
 
 #define sound_kind_precision
     ///sound_kind_precision(kind, precision)
-    //Sets the mixer precision to use when rendering audio of this kind, using the dsound_precision_ constants.
+    //Sets the mixer precision to use when rendering audio of this kind, using the mixer_precision_ constants.
     //Background music is set to high by default, while sound effects are set to low.
     //Careful with higher precision modes since you can get cuts in the audio if too many high quality mixes are happening at the same time.
     //Ultra precision should only be used when audio quality is absolutely essential at very high pitch shifts like 50x or more.
     
     if (argument0<0 or argument0>=8) {
-        show_error("Error in function sound_kind_precision: Invalid kind ("+string(argument0)+")",0)
+        __dsound_error("sound_kind_precision","Invalid kind ("+string(argument0)+")")
         exit
     }
     
     __dsound_kindprec(argument0,argument1)
+
+
+#define sound_kind_volume
+    ///sound_kind_volume(kind,volume)
+    
+    if (argument0<0 or argument0>=8) {
+        __dsound_error("sound_kind_volume","Invalid kind ("+string(argument0)+")")
+        exit
+    }
+    
+    __dsound_kind_setter(argument0,__dsound_etter_volume,argument1)
+
+
+#define sound_kind_pan
+    ///sound_kind_pan(kind,pan)
+    
+    if (argument0<0 or argument0>=8) {
+        __dsound_error("sound_kind_pan","Invalid kind ("+string(argument0)+")")
+        exit
+    }
+    
+    __dsound_kind_setter(argument0,__dsound_etter_pan,argument1)
+
+
+#define sound_kind_pitch
+    ///sound_kind_pitch(kind,pitch)
+    
+    if (argument0<0 or argument0>=8) {
+        __dsound_error("sound_kind_pitch","Invalid kind ("+string(argument0)+")")
+        exit
+    }
+    
+    __dsound_kind_setter(argument0,__dsound_etter_pitch,argument1)
+
+
+#define sound_kind_get_pan
+    ///sound_kind_get_pan(kind)
+    
+    if (argument0<0 or argument0>=8) {
+        __dsound_error("sound_kind_get_pan","Invalid kind ("+string(argument0)+")")
+        exit
+    }
+    
+    return __dsound_kind_getter(argument0,__dsound_etter_pan)
 
 
 // 3d sounds ----------------------------------------------------------------//
