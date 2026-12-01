@@ -68,7 +68,7 @@
 
 #pragma endregion
 //---------------------------------------------------------------------------//
-#pragma region debug helpers
+#pragma region helpers
 
 extern bool __vibe_check(const wchar_t* file, int line, HRESULT hr) {
     if (SUCCEEDED(hr)) return false;
@@ -95,6 +95,10 @@ extern void debug_message(const wchar_t* msg, int value) {
     wchar_t buf[1024];
     _snwprintf_s(buf, 1024, msg, value);
     MessageBoxW(0, buf, L"Debug message", 0);
+}
+
+float lerp(float a, float b, float f) {
+    return (a * (1.0 - f)) + (b * f);
 }
 
 #pragma endregion
@@ -201,6 +205,7 @@ extern void debug_message(const wchar_t* msg, int value) {
         bool fading;        
         bool persistent;
         bool scheduled;
+        bool mixing;
     };
 
 
@@ -574,15 +579,15 @@ GMREAL __dsound_loopsetter(double index, double loopa, double loopb, double loop
 #pragma region internals
 
 double floorpo2(double val) {
-    int i=2;
+    int i=1;
     do {i*=2;} while (i<val);
     return i/2.0;
 }
-
+/*
 double pitch_shifter(double pitch) {
     return pitch / floorpo2(pitch);
 }
-
+*/
 void dsound_hook() {
     //hooks runner and disables 'preload' on all sound resources
     
@@ -1232,6 +1237,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->playing = false;
     inst->looping = loop;
     inst->persistent = sound->persistent;
+    inst->mixing = false;
     
     sound->inst_count++;
     
@@ -1446,12 +1452,17 @@ void dsound_set_position(SoundInstance* inst, int position) {
 //---------------------------------------------------------------------------//
 #pragma region mixer
 
-float lerp(float a, float b, float f) {
-    return (a * (1.0 - f)) + (b * f);
+double TIMER=0.0;
+
+GMREAL timer() {
+    return TIMER;
 }
 
 void dsound_mixer_thread(SoundInstance* inst) {
     //mixes one active instance into its dsound buffer
+    
+    if (inst->mixing) return;
+    inst->mixing = true;
     
     //restores a lost buffer
         DWORD status;
@@ -1487,7 +1498,13 @@ void dsound_mixer_thread(SoundInstance* inst) {
         int samples = min(BUFFERSAFE, play_head + BUFFERSAFE - write_head);        
     
         //make sure we also aren't running too fast
-        if (samples <= 0) return;
+        if (samples <= 0) {
+            inst->mixing = false;
+            return;
+        }
+    
+    ULONGLONG before;
+    QueryPerformanceCounter((LARGE_INTEGER*)&before);
     
     
 // START MIXER --------------------------------------------------------------//
@@ -1516,8 +1533,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
             )
         );
         
-        int count = max(1, (int)floor(inst->pitch));
-        double stride = (inst->pitch) / count;
+        int count = max(1, (int)floor(inst->pitch / floorpo2(inst->pitch / 8.0)));
+        double stride = (inst->pitch) / count;        
         
         //write sentinel sample depending on what operation we are doing
         if (inst->looping) {
@@ -1530,7 +1547,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
         
         //TODO: reduce loop size when approaching EOF from either direction
         //TODO: separate loop into backwards and forwards loops
-        //TODO: reduce iterations to reduce precision at very large speeds
         
         REPEAT(sample,samples) {
             mix_left = 0;
@@ -1595,6 +1611,10 @@ void dsound_mixer_thread(SoundInstance* inst) {
 // END MIXER ----------------------------------------------------------------//
     
     
+ULONGLONG now;
+QueryPerformanceCounter((LARGE_INTEGER*)&now);
+TIMER = (double)(now - before);
+    
     //acquire secondary buffer
         void* lock_chunk1;
         DWORD lock_size1;
@@ -1625,6 +1645,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
             lock_chunk1, lock_size1,
             lock_chunk2, lock_size2
         ));
+        
+    inst->mixing = false;
 }
 
 //---------------------------------------------------------------------------//
