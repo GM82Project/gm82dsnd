@@ -485,6 +485,18 @@
 					"returntype": 2
 				},
 				{
+					"name": "sound_kind_precision",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "sound_kind_precision(kind, precision)",
+					"hidden": false,
+					"argtypes": [
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
 					"name": "sound_kind_resume",
 					"extname": "",
 					"calltype": 2,
@@ -870,6 +882,26 @@
 					"hidden": false
 				},
 				{
+					"name": "dsound_precision_high",
+					"value": "2",
+					"hidden": false
+				},
+				{
+					"name": "dsound_precision_low",
+					"value": "0",
+					"hidden": false
+				},
+				{
+					"name": "dsound_precision_medium",
+					"value": "1",
+					"hidden": false
+				},
+				{
+					"name": "dsound_precision_ultra",
+					"value": "3",
+					"hidden": false
+				},
+				{
 					"name": "dsound_respect_persistence",
 					"value": "3",
 					"hidden": false
@@ -1014,6 +1046,15 @@
 			"final": "",
 			"functions": [
 				{
+					"name": "timer",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": false,
+					"argtypes": [],
+					"returntype": 2
+				},
+				{
 					"name": "__dsound_add_file",
 					"extname": "",
 					"calltype": 12,
@@ -1111,6 +1152,18 @@
 					"returntype": 2
 				},
 				{
+					"name": "__dsound_kindprec",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": false,
+					"argtypes": [
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
 					"name": "__dsound_loopsetter",
 					"extname": "",
 					"calltype": 12,
@@ -1146,6 +1199,29 @@
 					"calltype": 12,
 					"helpline": "",
 					"hidden": true,
+					"argtypes": [
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "__dsound_setpause_all",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": [
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "__dsound_setpause_kind",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": false,
 					"argtypes": [
 						2,
 						2
@@ -1215,38 +1291,6 @@
 					"argtypes": [
 						2
 					],
-					"returntype": 2
-				},
-				{
-					"name": "__dsound_setpause_all",
-					"extname": "",
-					"calltype": 12,
-					"helpline": "",
-					"hidden": true,
-					"argtypes": [
-						2
-					],
-					"returntype": 2
-				},
-				{
-					"name": "__dsound_setpause_kind",
-					"extname": "",
-					"calltype": 12,
-					"helpline": "",
-					"hidden": false,
-					"argtypes": [
-						2,
-						2
-					],
-					"returntype": 2
-				},
-				{
-					"name": "timer",
-					"extname": "",
-					"calltype": 12,
-					"helpline": "",
-					"hidden": false,
-					"argtypes": [],
 					"returntype": 2
 				}
 			],

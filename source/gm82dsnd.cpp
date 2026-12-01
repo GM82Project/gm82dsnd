@@ -245,6 +245,11 @@ double sqr(double x) {
     int SYSTEM_SAMPLE_RATE = 48000;
     int MAX_SAMPLE_RATE;
     
+    float KIND_VOLUME[NUM_KINDS];
+    float KIND_PAN[NUM_KINDS];
+    float KIND_PITCH[NUM_KINDS];
+    float KIND_PRECISION[NUM_KINDS];
+    
     bool SET_LIN_VOLUME = true;
     bool SET_SCHEDULER = true;
     bool SET_REUSE_SNDIDS = true;
@@ -579,6 +584,19 @@ GMREAL __dsound_loopsetter(double index, double loopa, double loopb, double loop
     return 0;
 }
 
+GMREAL __dsound_kindprec(double dkind, double dprec) {
+    int kind = (int)dkind;
+    
+    switch ((int)dprec) {
+        case 0: KIND_PRECISION[kind] = 1.0; break;
+        case 1: KIND_PRECISION[kind] = 4.0; break;
+        case 2: KIND_PRECISION[kind] = 16.0; break;
+        case 3: KIND_PRECISION[kind] = 64.0; break;
+    }
+    
+    return 0;
+}
+
 #pragma endregion
 //---------------------------------------------------------------------------//
 #pragma region internals
@@ -682,6 +700,17 @@ void dsound_init() {
         }
         LAST_SND_ID = BUILTIN_COUNT;
         if (LAST_SND_ID == 0) LAST_SND_ID = 1;
+    
+    
+    //initialize defaults
+        REPEAT(i, NUM_KINDS) {
+            KIND_VOLUME[i] = 1.0;
+            KIND_PAN[i] = 0.0;
+            KIND_PITCH[i] = 1.0;
+            KIND_PRECISION[i] = 1.0;
+        }
+        //use high precision for music by default
+        KIND_PRECISION[1] = 16.0;
 }
 
 void dsound_thread_update() {
@@ -1522,10 +1551,10 @@ void dsound_mixer_thread(SoundInstance* inst) {
             )
         );
         
-        int count = max(1, (int)floor(inst->pitch / floorpo2(inst->pitch / 8.0)));
+        int count = max(1, (int)floor(inst->pitch / floorpo2(inst->pitch / KIND_PRECISION[inst->sound->kind])));
         double stride = (inst->pitch) / count;
 
-        mix_normal = (1.0-sqr(inst->pitch/MAX_PITCH)) / count;
+        mix_normal = (1.0 - sqr(inst->pitch / MAX_PITCH)) / count;
         
         //write sentinel sample depending on what operation we are doing
         if (inst->looping) {

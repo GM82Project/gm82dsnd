@@ -674,6 +674,21 @@
     return __list
 
 
+#define sound_kind_precision
+    ///sound_kind_precision(kind, precision)
+    //Sets the mixer precision to use when rendering audio of this kind, using the dsound_precision_ constants.
+    //Background music is set to high by default, while sound effects are set to low.
+    //Careful with higher precision modes since you can get cuts in the audio if too many high quality mixes are happening at the same time.
+    //Ultra precision should only be used when audio quality is absolutely essential at very high pitch shifts like 50x or more.
+    
+    if (argument0<0 or argument0>=8) {
+        show_error("Error in function sound_kind_precision: Invalid kind ("+string(argument0)+")",0)
+        exit
+    }
+    
+    __dsound_kindprec(argument0,argument1)
+
+
 // 3d sounds ----------------------------------------------------------------//
 
 #define sound_3d_set_sound_cone
