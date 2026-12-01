@@ -218,6 +218,7 @@ float lerp(float a, float b, float f) {
     #define RESOURCE_COUNT  100000
     #define INSTANCE_COUNT  100
     #define NUM_KINDS       8
+    #define MAX_PITCH       10000
 
 
 //mixer
@@ -427,7 +428,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
             switch ((int)op) {
                 case 0: inst->volume = min(1.0,max(0.0,value)); break;
                 case 1: inst->pan    = min(1.0,max(-1.0,value)); break;
-                case 2: inst->pitch  = value; break;
+                case 2: inst->pitch  = min(MAX_PITCH,max(-max_pitch,value)); break;
                 case 5: inst->loop_a = (int)value; break;
                 case 6: inst->loop_b = (int)value; break;
                 case 9: inst->loop_c = (int)value; break;
@@ -443,7 +444,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
     switch ((int)op) {
         case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
         case 1: sound_resources[(int)index].pan    = min(1.0,max(-1.0,value)); break;
-        case 2: sound_resources[(int)index].pitch  = value; break;
+        case 2: sound_resources[(int)index].pitch  = min(MAX_PITCH,max(-max_pitch,value)); break;
         case 5: sound_resources[(int)index].loop_a = (int)value; break;
         case 6: sound_resources[(int)index].loop_b = (int)value; break;
         case 9: sound_resources[(int)index].loop_c = (int)value; break;
@@ -583,11 +584,7 @@ double floorpo2(double val) {
     do {i*=2;} while (i<val);
     return i/2.0;
 }
-/*
-double pitch_shifter(double pitch) {
-    return pitch / floorpo2(pitch);
-}
-*/
+
 void dsound_hook() {
     //hooks runner and disables 'preload' on all sound resources
     
@@ -705,7 +702,6 @@ void dsound_thread_update() {
             
             if (SET_SCHEDULER) {
                 double pitch_final = inst->sound->pitch * inst->pitch;
-                //inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
             }
             
             dsound_mixer_thread(inst);
@@ -735,7 +731,6 @@ void dsound_frame_update(int frame_ms) {
                 //if the instance is scheduled, start it
                 if (inst->scheduled) {
                     inst->scheduled = false;
-                    //inst->buffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * inst->sound->frequency));
                     dsound_inst_start(inst);
                 }                
             }            
@@ -1213,7 +1208,6 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     
     secbuffer->SetVolume(dsound_volume_formula(volume_final));
     secbuffer->SetPan(dsound_pan_formula(pan_final));
-    //secbuffer->SetFrequency((DWORD)(pitch_shifter(pitch_final) * sound->frequency));
     
     SoundInstance* inst = &sound_instances[kind][dsound_get_free_instance(kind)];
     inst->sound = sound;
@@ -1494,7 +1488,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //make sure we don't write too much data
-        //int buffer_amt = (int)(BUFFERSAFE * max(1,pitch_shifter(inst->pitch)));
         int samples = min(BUFFERSAFE, play_head + BUFFERSAFE - write_head);        
     
         //make sure we also aren't running too fast
@@ -1518,16 +1511,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
         int length = inst->sound->length;
         double pc = inst->play_cursor;
         
-        bool upkeep_looping_fwd = (
-            inst->looping &&
-            inst->pitch > 0 && (
-                inst->loop_count < inst->loop_c ||
-                inst->loop_c == 0
-            )
-        );
-        bool upkeep_looping_bck = (
-            inst->looping &&
-            inst->pitch < 0 && (
+        bool upkeep_looping = (
+            inst->looping && (
                 inst->loop_count < inst->loop_c ||
                 inst->loop_c == 0
             )
@@ -1546,7 +1531,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //TODO: reduce loop size when approaching EOF from either direction
-        //TODO: separate loop into backwards and forwards loops
         
         REPEAT(sample,samples) {
             mix_left = 0;
@@ -1564,7 +1548,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 float new_left, new_right;
                 
                 //TODO: check why sounds playing backwards can't loop properly
-                REPEAT(count) {
+                if (stride > 0) REPEAT(count) {
                     
                     new_left = data[addr + 2];
                     new_right = data[addr + 3];
@@ -1577,18 +1561,35 @@ void dsound_mixer_thread(SoundInstance* inst) {
                     old_right = new_right;
                     
                     pc += stride;
-                    addr = ((int)pc)*2;
                     
-                    if (upkeep_looping_fwd && pc >= inst->loop_b) {
-                        pc -= inst->loop_b - inst->loop_a;
+                    if (upkeep_looping && pc >= inst->loop_b) {
+                        pc = fmod(pc - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a;
                         inst->loop_count += 1;
                     }
-                    if (upkeep_looping_bck && pc < inst->loop_a) {
+                    
+                    addr = ((int)pc)*2;
+                } else REPEAT(count) {
+                    
+                    new_left = data[addr + 2];
+                    new_right = data[addr + 3];
+                    
+                    frac = (float)fmod(pc,1);
+                    mix_left += lerp(old_left, new_left, frac);
+                    mix_right += lerp(old_right, new_right, frac);
+                    
+                    old_left = new_left;
+                    old_right = new_right;
+                    
+                    pc += stride;
+                    
+                    if (upkeep_looping && pc < inst->loop_a) {
+                        //TODO: backwards fmod
                         pc += inst->loop_b - inst->loop_a;
                         inst->loop_count += 1;
                     }
+                    
+                    addr = ((int)pc)*2;
                 }
-                
                 mix_left /= count;
                 mix_right /= count; 
             } else {
