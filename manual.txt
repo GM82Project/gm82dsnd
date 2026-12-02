@@ -467,7 +467,10 @@
 
 - sound_pan(index,pan)
     Sets the pan value of the sound or instance.
-    Pan is a value from -1 to 1, where -1 is left and 1 is right.
+    Pan is a value from -2 to 2, where -1 is left and 1 is right. Full stereo
+    separation is uncomfortable for the listener, so unless you absolutely
+    need sound to only come out of one ear, we recommend only using panning
+    values between -1 and 1.
 
 
 - sound_pitch(index,pitch)
@@ -514,7 +517,7 @@
     
     Both sounds and instances have their own loop information. When a sound is
     looped, the instance receives the sound's loop information as a default
-    which can then be further modified using thse functions, just like with
+    which can then be further modified using those functions, just like with
     the other sound/instance properties such as volume, pan etc.
     
     When a looping sound completes the number of loops, it will continue
