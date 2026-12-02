@@ -45,7 +45,7 @@
 
 
 #define __dsound_error_effects
-    //show_error("8.2 DirectSound error: Effects are not currently available.",false)
+    show_error("8.2 DirectSound error: Effects are not available. Please use Filters.",false)
 
 
 #define __dsound_error
@@ -769,6 +769,24 @@
 
 
 // effects ------------------------------------------------------------------//
+
+#define sound_kind_filter_set
+    ///sound_kind_filter_set(kind,filter,amount,options...)
+    //kind: sound kind (0 - 7)
+    //filter: filter_ constants
+    //amount: dry-wet mix (0.0 - 1.0)
+    //options: filter-specific options
+    //Sets a filter on a sound kind. Any sounds of this kind will have this filter applied to them.
+
+
+#define sound_filter_set
+    ///sound_filter_set(index,filter,amount,options...)
+    //index: sound or instance
+    //filter: filter_ constants
+    //amount: dry-wet mix (0.0 - 1.0)
+    //options: filter-specific options
+    //Sets a filter on a sound or instance. Any instances of a sound will have this filter applied to them.
+    
 
 #define sound_effect_chorus
     __dsound_error_effects()

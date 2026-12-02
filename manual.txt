@@ -580,13 +580,13 @@
 
 -------------------------------------------------------------------------------
 
-  Sound Effects
+  Sound Filters
   -------------
 
 
-    Effects are currently unavailable, but research on it is planned.
-
-
+    The vanilla sound_effect api is unavailable, and these functions throw
+    errors:
+    
 - sound_effect_chorus
 - sound_effect_compressor
 - sound_effect_echo
@@ -595,6 +595,49 @@
 - sound_effect_gargle
 - sound_effect_reverb
 - sound_effect_set
+    
+    
+    Instead, we offer Filters:
+    
+- sound_kind_filter_set(kind,filter,amount,options...)
+    kind: sound kind (0 - 7)
+    filter: filter_ constants
+    amount: dry-wet mix (0.0 - 1.0)
+    options: filter-specific options
+    Sets a filter on a sound kind. Any sounds of this kind will have this
+    filter applied to them.
+
+- sound_filter_set(index,filter,amount,options...)
+    index: sound or instance
+    filter: filter_ constants
+    amount: dry-wet mix (0.0 - 1.0)
+    options: filter-specific options
+    Sets a filter on a sound or instance. Any instances of a sound will have
+    this filter applied to them.
+
+
+ -> When a kind has a filter, and a sound has a filter, and an instance has a
+    filter, all three filters are applied in that order.
+    
+ -> The extra kinds extra1 - extra4 can be used to organize filter groups.
+    
+ -> Careful about adding a large amount of filters, as it incurs a performance
+    penalty on the audio engine.
+    
+    
+    Available filters:
+    
+    filter_none (0):
+        No filter.
+        Use this option to disable filtering.
+    
+    filter_lowpass (1):
+        Low-pass filter, removes high frequencies.
+        No options.
+    
+    filter_highpass (2):
+        High-pass filter, removes low frequencies.
+        No options.
 
 
 -------------------------------------------------------------------------------
@@ -608,9 +651,9 @@
     The 100 instance limit is an arbitrary value calculated for a reasonable
     balance between flexibility and performance. Every frame, and also every
     time the timer thread wakes up, the engine needs to run through all
-    instances of all kinds, which is normally 8*100 = 800 instances. This
+    instances of all kinds, which is normally 8 * 100 = 800 instances. This
     limit could be much higher, but I expect the mixing overhead from more
-    than 100 instances to severely bog down a game. If you're making a game
+    than 100 instances to severely slow down a game. If you're making a game
     that requires more than 100 instances, either contact me or make a custom
     build of your own with modified limits. The limit is defined as a macro
     in the 'types and globals' section of the main C source file.
@@ -620,15 +663,17 @@
     a tenth of a million sounds in a single game.
     
     The 8 kind limit is also configurable through a macro, if needed be.
+    
+    The 3 effect per sound limit is to keep the mixer thread as branchless
+    as possible, to preserve performance.
 
 
   On Effects
 
-    While effects seem difficult to implement, we do have plans to look into
-    it. Some effects are achievable with the current setup, but the results
-    are largely unattractive. Documentation for the DirectMusic SDK is hard to
-    find, so we're not making any promises here, but it is theoretically
-    possible.
+    Emulating Game Maker's vanilla sound effects is difficult, so instead we
+    opted to implement some filters that are more directly useful for
+    videogame purposes. The filters are a little expensive, since they need to
+    process every sample that comes through the mixer.
 
 
   On Preloading
@@ -643,8 +688,7 @@
 
   On Midi Support
   
-    No promises, but we will probably look into it at the same time that
-    effects are looked into since they use the same fundamental backend.
+    No promises, but we want some form of midi support.
 
 
   We'll see how it goes.
@@ -663,7 +707,6 @@
     - sound_replace
     - sound_restore
     - sound_background_tempo
-    - sound_effect_*
     - sound_3d_*
   
   - extended api
@@ -677,15 +720,14 @@
     
   - buffer add raw and etc
   - loop points in add ext and set properties?
-  - instance editing
   - instance 3d sound computation in frame update
-  - instance loop point and fading upkeep in timer routine
+  - instance fading upkeep in timer routine
   - implement master * kind * sound * inst vol/pan/pitch formula, respects SET_MASTERING
 
 
 -------------------------------------------------------------------------------
 
-  renex Notes
+  renex notes
   -----------
 
 

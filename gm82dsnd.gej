@@ -266,6 +266,15 @@
 					"returntype": 2
 				},
 				{
+					"name": "sound_filter_set",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "sound_filter_set(index,filter,amount,options...)",
+					"hidden": false,
+					"argtypes": null,
+					"returntype": 2
+				},
+				{
 					"name": "sound_get_frequency",
 					"extname": "",
 					"calltype": 2,
@@ -436,6 +445,15 @@
 					"argtypes": [
 						2
 					],
+					"returntype": 2
+				},
+				{
+					"name": "sound_kind_filter_set",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "sound_kind_filter_set(kind,filter,amount,options...)",
+					"hidden": false,
+					"argtypes": null,
 					"returntype": 2
 				},
 				{
@@ -905,26 +923,6 @@
 					"hidden": false
 				},
 				{
-					"name": "mixer_precision_high",
-					"value": "2",
-					"hidden": false
-				},
-				{
-					"name": "mixer_precision_low",
-					"value": "0",
-					"hidden": false
-				},
-				{
-					"name": "mixer_precision_medium",
-					"value": "1",
-					"hidden": false
-				},
-				{
-					"name": "mixer_precision_ultra",
-					"value": "3",
-					"hidden": false
-				},
-				{
 					"name": "dsound_respect_persistence",
 					"value": "3",
 					"hidden": false
@@ -947,6 +945,21 @@
 				{
 					"name": "dsound_use_scheduler",
 					"value": "1",
+					"hidden": false
+				},
+				{
+					"name": "filter_highpass",
+					"value": "2",
+					"hidden": false
+				},
+				{
+					"name": "filter_lowpass",
+					"value": "1",
+					"hidden": false
+				},
+				{
+					"name": "filter_none",
+					"value": "0",
 					"hidden": false
 				},
 				{
@@ -987,6 +1000,26 @@
 				{
 					"name": "kind_sounds",
 					"value": "0",
+					"hidden": false
+				},
+				{
+					"name": "mixer_precision_high",
+					"value": "2",
+					"hidden": false
+				},
+				{
+					"name": "mixer_precision_low",
+					"value": "0",
+					"hidden": false
+				},
+				{
+					"name": "mixer_precision_medium",
+					"value": "1",
+					"hidden": false
+				},
+				{
+					"name": "mixer_precision_ultra",
+					"value": "3",
 					"hidden": false
 				},
 				{
@@ -1068,15 +1101,6 @@
 			"init": "__dsound_init",
 			"final": "",
 			"functions": [
-				{
-					"name": "timer",
-					"extname": "",
-					"calltype": 12,
-					"helpline": "",
-					"hidden": false,
-					"argtypes": [],
-					"returntype": 2
-				},
 				{
 					"name": "__dsound_add_file",
 					"extname": "",
