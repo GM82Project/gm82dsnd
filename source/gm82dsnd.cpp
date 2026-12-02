@@ -463,6 +463,7 @@ GMREAL __dsound_setter(double index, double op, double value) {
         case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
         case 1: sound_resources[(int)index].pan    = min(2.0,max(-2.0,value)); break;
         case 2: sound_resources[(int)index].pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
+        case 4: sound_resources[(int)index].kind   = (int)value; break;
         case 5: sound_resources[(int)index].loop_a = (int)value; break;
         case 6: sound_resources[(int)index].loop_b = (int)value; break;
         case 9: sound_resources[(int)index].loop_c = (int)value; break;

@@ -296,6 +296,22 @@
     return ""
 
 
+#define sound_set_kind
+    ///sound_set_kind(index,kind)
+    //Changes the kind of a sound.
+    //Note that this function is not valid for an instance, and will stop all instances of that sound.
+    
+    var __snd;__snd=__dsound_name_parser(argument0,"sound_set_kind",false)
+    
+    if (__snd>=100000 or !sound_exists(__snd)) {
+        __dsound_error("sound_set_kind","Index ("+string(argument0)+") is not a valid sound type.")
+        exit
+    }
+    
+    sound_stop(__snd)
+    __dsound_setter(__snd,__dsound_etter_kind,argument1)
+
+
 #define sound_get_kind
     ///sound_get_kind(ind)  
     
@@ -311,7 +327,7 @@
 #define sound_volume
     ///sound_volume(index,value)
     
-    __dsound_setter(__dsound_name_parser(argument0,"sound_volume",false),0,argument1)
+    __dsound_setter(__dsound_name_parser(argument0,"sound_volume",false),__dsound_etter_volume,argument1)
 
 
 #define sound_get_volume
@@ -323,7 +339,7 @@
 #define sound_pan
     ///sound_pan(index,value)
     
-    __dsound_setter(__dsound_name_parser(argument0,"sound_pan",false),1,argument1)
+    __dsound_setter(__dsound_name_parser(argument0,"sound_pan",false),__dsound_etter_pan,argument1)
 
 
 #define sound_get_pan
@@ -334,6 +350,10 @@
 
 #define sound_pitch
     ///sound_pitch(index,value)
+    //Pitch is a multiplier for the playback speed, from -1000x to 1000x.
+    //If pitch shifting introduces undesirable sound glitches, you can mitigate
+    //it by changing your sound to use one of the 4 extra kinds, and then set
+    //the mixer precision of that kind to mixer_precision_high or ultra.
     
     __dsound_setter(__dsound_name_parser(argument0,"sound_pitch",false),__dsound_etter_pitch,argument1)
 

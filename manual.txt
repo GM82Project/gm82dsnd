@@ -451,8 +451,15 @@
 
 - sound_pitch(index,pitch)
     Sets the pitch value of the sound or instance.
-    Pitch is a multiplier for the speed of the sound.
-    Pitches slower than 100hz will clamp to 100hz.
+    Pitch is a multiplier for the playback speed, from -1000x to 1000x.
+    If pitch shifting introduces undesirable sound glitches, you can mitigate
+    it by changing your sound to use one of the 4 extra kinds, and then set
+    the mixer precision of that kind to mixer_precision_high or ultra.
+
+
+- sound_set_kind(index,kind)
+    Changes the kind of a sound. Note that this function is not valid for an
+    instance, and will stop all instances of that sound.
 
 
 - sound_fade(index,volume,time)

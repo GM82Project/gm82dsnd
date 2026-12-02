@@ -3,7 +3,7 @@
 	"folder": "gm82",
 	"version": "0.1",
 	"author": "renex",
-	"date": "01/12/2026",
+	"date": "02/12/2026",
 	"license": "Free to use, also for commercial games.",
 	"description": "A modern audio engine for Game Maker 8.2.",
 	"helpfile": "",
@@ -723,6 +723,18 @@
 					"extname": "",
 					"calltype": 2,
 					"helpline": "sound_settings(setting,value)",
+					"hidden": false,
+					"argtypes": [
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "sound_set_kind",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "sound_set_kind(index,kind)",
 					"hidden": false,
 					"argtypes": [
 						2,
