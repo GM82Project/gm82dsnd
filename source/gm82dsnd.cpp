@@ -173,6 +173,24 @@ double floorpo2(double val) {
 
 
 //objects
+    struct Filter {
+        double lowpass_l = 0.0;
+        double lowpass_r = 0.0;
+        double lowpass_a = 50.0;
+        double lowpass_b_rcp = 1.0 / 51.0;
+        
+        double highpass_l = 0.0;
+        double highpass_r = 0.0;
+        double highpass_a = 1.0;
+        
+        //TODO: deallocate the echo buffer from idle instances
+        double echo_feedback = 0.5;
+        int echo_length = 5000;
+        double* echo_buffer;
+        int echo_allocated_length = 0;
+        int echo_pos = 0;
+    };
+    
     struct SoundResource {
         float* buffer;
         int index;
@@ -191,6 +209,8 @@ double floorpo2(double val) {
         bool loaded;
         bool persistent;
         bool preload;
+        int filter;
+        Filter filter_settings;
     };
 
     struct SoundInstance {
@@ -218,6 +238,8 @@ double floorpo2(double val) {
         bool persistent;
         bool scheduled;
         bool mixing;
+        int filter;
+        Filter filter_settings;
     };
 
 
@@ -257,6 +279,8 @@ double floorpo2(double val) {
     float KIND_PAN[NUM_KINDS];
     float KIND_PITCH[NUM_KINDS];
     float KIND_PRECISION[NUM_KINDS];
+    int KIND_FILTER[NUM_KINDS];
+    Filter KIND_FILTER_SETTINGS[NUM_KINDS];
     
     bool SET_LIN_VOLUME = true;
     bool SET_SCHEDULER = true;
@@ -623,6 +647,12 @@ GMREAL __dsound_kind_getter(double index, double op) {
         case 1: return KIND_PAN[(int)index];
         case 2: return KIND_PITCH[(int)index];
     }
+    
+    return 0;
+}
+
+GMREAL __dsound_kindsetfilter(double dkind, double dfilter) {
+    KIND_FILTER[(int)dkind] = (int)dfilter;
     
     return 0;
 }
@@ -1272,6 +1302,8 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->looping = loop;
     inst->persistent = sound->persistent;
     inst->mixing = false;
+    inst->filter = sound->filter;
+    memcpy(&inst->filter_settings, &sound->filter_settings, sizeof(Filter));
     
     sound->inst_count++;
     
@@ -1484,39 +1516,61 @@ void dsound_set_position(SoundInstance* inst, int position) {
 
 #pragma endregion
 //---------------------------------------------------------------------------//
-#pragma region mixer
+#pragma region filters
 
 
-//TODO: filters need data stored in a struct stored in the kind & sound & insts
+void filter_pass(Filter* settings, double* signal_l, double* signal_r) {}
 
-double lowpass_l = 0.0;
-double lowpass_r = 0.0;
-double lowpass_a = 50.0;
-double lowpass_b_rcp = 1.0 / (lowpass_a + 1.0);
-double highpass_l = 0.0;
-double highpass_r = 0.0;
-double highpass_a = 1.0;
-
-void filter_pass(double* signal_l, double* signal_r) {}
-
-void filter_lowpass(double* signal_l, double* signal_r) {
-    lowpass_l = (*signal_l + lowpass_l * lowpass_a) * lowpass_b_rcp;
-    lowpass_r = (*signal_r + lowpass_r * lowpass_a) * lowpass_b_rcp;
+void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
+    settings->echo_pos = (settings->echo_pos+1)%settings->echo_length;
     
-    *signal_l = lowpass_l;
-    *signal_r = lowpass_r;
+    int echo_prev = (settings->echo_pos+1)%settings->echo_length;
+    *signal_l += settings->echo_buffer[echo_prev*2+0];
+    *signal_r += settings->echo_buffer[echo_prev*2+0];
+    
+    settings->echo_buffer[settings->echo_pos*2+0] = *signal_l * settings->echo_feedback;
+    settings->echo_buffer[settings->echo_pos*2+1] = *signal_r * settings->echo_feedback;    
 }
 
-void filter_highpass(double* signal_l, double* signal_r) {
+void filter_lowpass(Filter* settings, double* signal_l, double* signal_r) {
+    settings->lowpass_l = (*signal_l + settings->lowpass_l * settings->lowpass_a) * settings->lowpass_b_rcp;
+    settings->lowpass_r = (*signal_r + settings->lowpass_r * settings->lowpass_a) * settings->lowpass_b_rcp;
+    
+    *signal_l = settings->lowpass_l;
+    *signal_r = settings->lowpass_r;
+}
+
+void filter_highpass(Filter* settings, double* signal_l, double* signal_r) {
     double old_l = *signal_l;
     double old_r = *signal_r;
     
-    *signal_l = lerp(old_l, (highpass_l - old_l), highpass_a);
-    *signal_r = lerp(old_r, (highpass_r - old_r), highpass_a);
+    *signal_l = lerp(old_l, (settings->highpass_l - old_l), settings->highpass_a);
+    *signal_r = lerp(old_r, (settings->highpass_r - old_r), settings->highpass_a);
     
-    highpass_l = old_l;
-    highpass_r = old_r;
+    settings->highpass_l = old_l;
+    settings->highpass_r = old_r;
 }
+
+void(*filter_get_funcptr(int filter))(Filter *, double *, double *) {
+    switch (filter) {
+        case 1: return &filter_lowpass;
+        case 2: return &filter_highpass;
+        case 3: return &filter_echo;
+        default: return &filter_pass;
+    }
+}
+
+void filter_initialize(Filter* filter) {
+    if (filter->echo_length != filter->echo_allocated_length) {
+        if (filter->echo_allocated_length) free(filter->echo_buffer);
+        filter->echo_buffer = (double*)malloc(filter->echo_length*sizeof(double)*2);
+        filter->echo_allocated_length = filter->echo_length;
+    }
+}
+
+
+//---------------------------------------------------------------------------//
+#pragma region mixer
 
 
 void dsound_mixer_thread(SoundInstance* inst) {
@@ -1604,13 +1658,18 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //initialize filters
-            void (*filter_kind)(double*, double*);
-            void (*filter_sound)(double*, double*);
-            void (*filter_instance)(double*, double*);
+            void (*filter_kind)(Filter*, double*, double*);
+            void (*filter_sound)(Filter*, double*, double*);
+            void (*filter_instance)(Filter*, double*, double*);
             
-            filter_kind = &filter_pass;
-            filter_sound = &filter_pass;
-            filter_instance = &filter_lowpass;
+            filter_kind = filter_get_funcptr(KIND_FILTER[inst->sound->kind]);
+            filter_instance = filter_get_funcptr(inst->filter);
+            
+            Filter* filter_kind_settings = &KIND_FILTER_SETTINGS[inst->sound->kind];
+            Filter* filter_instance_settings = &inst->filter_settings;
+            
+            filter_initialize(filter_kind_settings);
+            filter_initialize(filter_instance_settings);
         
         //TODO: reduce loop size when approaching EOF from either direction
         
@@ -1688,9 +1747,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 mix_right *= mix_normal; 
             }
             
-            filter_kind(&mix_left, &mix_right);
-            filter_sound(&mix_left, &mix_right);
-            filter_instance(&mix_left, &mix_right);
+            filter_kind(filter_kind_settings, &mix_left, &mix_right);
+            filter_instance(filter_instance_settings, &mix_left, &mix_right);
             
             TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
             TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);

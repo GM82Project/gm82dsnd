@@ -778,6 +778,13 @@
     //options: filter-specific options
     //Sets a filter on a sound kind. Any sounds of this kind will have this filter applied to them.
 
+    if (argument0<0 or argument0>=8) {
+        __dsound_error("sound_kind_filter_set","Invalid kind ("+string(argument0)+")")
+        exit
+    }
+    
+    __dsound_kindsetfilter(argument0,argument1)
+
 
 #define sound_filter_set
     ///sound_filter_set(index,filter,amount,options...)
@@ -787,6 +794,7 @@
     //options: filter-specific options
     //Sets a filter on a sound or instance. Any instances of a sound will have this filter applied to them.
     
+    //TODO
 
 #define sound_effect_chorus
     __dsound_error_effects()

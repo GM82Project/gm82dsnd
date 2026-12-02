@@ -74,6 +74,27 @@
         -> MOD, IT, XM, and S3M files are supported.
 
 
+  Bullet Points
+  -------------
+  
+  
+   - use sounds directly from the resource tree
+   - refer to sounds by resource index or name, interchangeably
+   - ability to rename sounds
+   - create, load and use .wasd sound packs
+   - wav mp3 ogg mod xm it s3m support currently, with raw pcm and mid planned
+   - filters for common effects used in gamedev
+   - 4 extra sound kinds for more organization (including for filtering)
+   - configurable high precision multithreaded pitch shifter with no limits
+   - novel mastering mixer which makes instance properties easier to handle
+   - phase shift ear modelling panning
+   - sound persistence settings for automatic instance culling on room change
+   - clear and concise error messages for developers
+   - every new or incompatible behavior is fully configurable
+   - small runtime (<150kb)
+   - free and unencumbered
+
+
 -------------------------------------------------------------------------------
 
   Settings
@@ -616,8 +637,8 @@
     this filter applied to them.
 
 
- -> When a kind has a filter, and a sound has a filter, and an instance has a
-    filter, all three filters are applied in that order.
+ -> When a kind has a filter, and an instance has a filter, both filters are
+    applied in that order.
     
  -> The extra kinds extra1 - extra4 can be used to organize filter groups.
     
@@ -638,6 +659,11 @@
     filter_highpass (2):
         High-pass filter, removes low frequencies.
         No options.
+
+    filter_echo (3):
+        Echo filter.
+        - First option is the echo length in seconds (0 - 1).
+        - Second option is the feedback amount (0.0 - 1.0).
 
 
 -------------------------------------------------------------------------------
