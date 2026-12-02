@@ -70,6 +70,7 @@
 //---------------------------------------------------------------------------//
 #pragma region helpers
 
+
 extern bool __vibe_check(const wchar_t* file, int line, HRESULT hr) {
     if (SUCCEEDED(hr)) return false;
     wchar_t buf[1024];
@@ -104,6 +105,13 @@ float lerp(float a, float b, float f) {
 double sqr(double x) {
     return x * x;
 }
+
+double floorpo2(double val) {
+    int i=1;
+    do {i*=2;} while (i<val);
+    return i/2.0;
+}
+
 
 #pragma endregion
 //---------------------------------------------------------------------------//
@@ -223,7 +231,7 @@ double sqr(double x) {
     #define INSTANCE_COUNT  100
     #define NUM_KINDS       8
     #define MAX_PITCH       1000.0
-    #define ITD_OFFSET      0.000660
+    #define ITD_OFFSET      0.00066
 
 
 //mixer
@@ -244,7 +252,6 @@ double sqr(double x) {
     int MM_INST_ID = -4;
     int BUILTIN_COUNT = 0;
     int SYSTEM_SAMPLE_RATE = 48000;
-    int MAX_SAMPLE_RATE;
     
     float KIND_VOLUME[NUM_KINDS];
     float KIND_PAN[NUM_KINDS];
@@ -262,6 +269,7 @@ double sqr(double x) {
 #pragma endregion
 //---------------------------------------------------------------------------//
 #pragma region function prototypes
+
 
 //internals
     void dsound_hook();
@@ -622,11 +630,6 @@ GMREAL __dsound_kind_getter(double index, double op) {
 //---------------------------------------------------------------------------//
 #pragma region internals
 
-double floorpo2(double val) {
-    int i=1;
-    do {i*=2;} while (i<val);
-    return i/2.0;
-}
 
 void dsound_hook() {
     //hooks runner and disables 'preload' on all sound resources
@@ -674,27 +677,9 @@ void dsound_init() {
         ));
         vibe_check(PrimaryBuffer->Play(0, 0, DSBPLAY_LOOPING));
         
-        //get max samplerate for pitch shifting
-        //todo: not needed after mixer rewrite
-        DSCAPS dscaps;
-        dscaps.dwSize = sizeof(DSCAPS);
-        vibe_check(Device->GetCaps(&dscaps));
-        MAX_SAMPLE_RATE = dscaps.dwMaxSecondarySampleRate;
-        
-        //create master mixer buffer and the tertiary copy buffer
+        //create tertiary copy buffer
         BUFFERSAFE = (int)(SYSTEM_SAMPLE_RATE * (50.0 / 1000.0));
         BUFFERLENGTH = SYSTEM_SAMPLE_RATE;
-        
-        /*vibe_check(Device->CreateSoundBuffer(
-            describe_buffer(
-                DSBCAPS_GLOBALFOCUS | DSBCAPS_GETCURRENTPOSITION2,
-                describe_format(SYSTEM_SAMPLE_RATE,2,16),
-                BUFFERLENGTH * 4 //in bytes
-            ),
-            &SecondaryBuffer,
-            NULL
-        ));
-        vibe_check(SecondaryBuffer->Play(0, 0, DSBPLAY_LOOPING));*/
         
         TertiaryBuffer = (int16_t*)malloc(BUFFERLENGTH * sizeof(int16_t) * 2);
     
@@ -1500,11 +1485,6 @@ void dsound_set_position(SoundInstance* inst, int position) {
 //---------------------------------------------------------------------------//
 #pragma region mixer
 
-double TIMER=0.0;
-
-GMREAL timer() {
-    return TIMER;
-}
 
 void dsound_mixer_thread(SoundInstance* inst) {
     //mixes one active instance into its dsound buffer
@@ -1549,9 +1529,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
             inst->mixing = false;
             return;
         }
-    
-    ULONGLONG before;
-    QueryPerformanceCounter((LARGE_INTEGER*)&before);
     
     
 // START MIXER --------------------------------------------------------------//
@@ -1680,10 +1657,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
 // END MIXER ----------------------------------------------------------------//
     
     
-ULONGLONG now;
-QueryPerformanceCounter((LARGE_INTEGER*)&now);
-TIMER = (double)(now - before);
-    
     //acquire secondary buffer
         void* lock_chunk1;
         DWORD lock_size1;
@@ -1717,5 +1690,6 @@ TIMER = (double)(now - before);
         
     inst->mixing = false;
 }
+
 
 //---------------------------------------------------------------------------//
