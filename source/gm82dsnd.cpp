@@ -229,6 +229,7 @@ double floorpo2(double val) {
         float pitch;
         float fade_from;
         float fade_to;
+        float dying;
         int fade_length;
         int fade_count;
         bool exists = false;
@@ -254,6 +255,7 @@ double floorpo2(double val) {
     #define NUM_KINDS       8
     #define MAX_PITCH       1000.0
     #define ITD_OFFSET      0.00066
+    #define FILTER_COUNT    4
 
 
 //mixer
@@ -652,7 +654,13 @@ GMREAL __dsound_kind_getter(double index, double op) {
 }
 
 GMREAL __dsound_kindsetfilter(double dkind, double dfilter) {
-    KIND_FILTER[(int)dkind] = (int)dfilter;
+    int kind = (int)dkind;
+    int filter = (int)dfilter;
+    
+    if (filter >= 0 && filter < FILTER_COUNT)
+        KIND_FILTER[kind] = filter;
+    else
+        KIND_FILTER[kind] = 0;
     
     return 0;
 }
@@ -1297,6 +1305,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->fade_length = 1;
     inst->fade_count = 1;
     inst->age = 0;
+    inst->dying = 0;
     inst->exists = true;
     inst->playing = false;
     inst->looping = loop;
@@ -1340,17 +1349,13 @@ void dsound_stop(int index) {
 }
 
 void dsound_inst_start(SoundInstance* inst) {
-    //if (inst->looping) {
+    if (!inst->playing) {
+        inst->playing = true;
         vibe_check(
             inst->buffer->Play(0, 0, DSBPLAY_LOOPING)
         );
-    //} else {
-    //    vibe_check(
-    //        inst->clone_buffer->Play(0, 0, 0)
-    //    );
-    //}
-    inst->playing = true;
-    //todo: mixer needs some data here
+        dsound_mixer_thread(inst);
+    }
 }
 
 void dsound_inst_pause(SoundInstance* inst) {
@@ -1519,8 +1524,15 @@ void dsound_set_position(SoundInstance* inst, int position) {
 #pragma region filters
 
 
+//filter prototype
+typedef void (*FilterFunc)(Filter *, double *, double *);
+
+
+//passthrough filter
 void filter_pass(Filter* settings, double* signal_l, double* signal_r) {}
 
+
+//simple onetap delay echo
 void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
     settings->echo_pos = (settings->echo_pos+1)%settings->echo_length;
     
@@ -1532,6 +1544,8 @@ void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
     settings->echo_buffer[settings->echo_pos*2+1] = *signal_r * settings->echo_feedback;    
 }
 
+
+//blur-based lowpass
 void filter_lowpass(Filter* settings, double* signal_l, double* signal_r) {
     settings->lowpass_l = (*signal_l + settings->lowpass_l * settings->lowpass_a) * settings->lowpass_b_rcp;
     settings->lowpass_r = (*signal_r + settings->lowpass_r * settings->lowpass_a) * settings->lowpass_b_rcp;
@@ -1540,6 +1554,8 @@ void filter_lowpass(Filter* settings, double* signal_l, double* signal_r) {
     *signal_r = settings->lowpass_r;
 }
 
+
+//derivation-based highpass
 void filter_highpass(Filter* settings, double* signal_l, double* signal_r) {
     double old_l = *signal_l;
     double old_r = *signal_r;
@@ -1551,19 +1567,21 @@ void filter_highpass(Filter* settings, double* signal_l, double* signal_r) {
     settings->highpass_r = old_r;
 }
 
-void(*filter_get_funcptr(int filter))(Filter *, double *, double *) {
-    switch (filter) {
-        case 1: return &filter_lowpass;
-        case 2: return &filter_highpass;
-        case 3: return &filter_echo;
-        default: return &filter_pass;
-    }
-}
+
+//filter internals
+FilterFunc FILTER_LIST[FILTER_COUNT] = {
+    &filter_pass,
+    &filter_lowpass,
+    &filter_highpass,
+    &filter_echo
+};
 
 void filter_initialize(Filter* filter) {
     if (filter->echo_length != filter->echo_allocated_length) {
-        if (filter->echo_allocated_length) free(filter->echo_buffer);
-        filter->echo_buffer = (double*)malloc(filter->echo_length*sizeof(double)*2);
+        if (filter->echo_allocated_length)
+            free(filter->echo_buffer);
+        if (filter->echo_length)
+            filter->echo_buffer = (double*)malloc(filter->echo_length*sizeof(double)*2);
         filter->echo_allocated_length = filter->echo_length;
     }
 }
@@ -1658,12 +1676,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //initialize filters
-            void (*filter_kind)(Filter*, double*, double*);
-            void (*filter_sound)(Filter*, double*, double*);
-            void (*filter_instance)(Filter*, double*, double*);
-            
-            filter_kind = filter_get_funcptr(KIND_FILTER[inst->sound->kind]);
-            filter_instance = filter_get_funcptr(inst->filter);
+            FilterFunc filter_kind = FILTER_LIST[KIND_FILTER[inst->sound->kind]];
+            FilterFunc filter_instance = FILTER_LIST[inst->filter];
             
             Filter* filter_kind_settings = &KIND_FILTER_SETTINGS[inst->sound->kind];
             Filter* filter_instance_settings = &inst->filter_settings;
