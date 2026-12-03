@@ -20,8 +20,8 @@
 #pragma region header
 
 
-#include <stdio.h>
-#include <stdint.h>
+#include <cstdio>
+#include <cstdint>
 #include <cmath>
 #include <windows.h>
 #include <dsound.h>
@@ -71,7 +71,7 @@
 #pragma region helpers
 
 
-extern bool __vibe_check(const wchar_t* file, int line, HRESULT hr) {
+extern bool _vibe_check(const wchar_t* file, int line, HRESULT hr) {
     if (SUCCEEDED(hr)) return false;
     wchar_t buf[1024];
     _snwprintf_s(
@@ -86,7 +86,7 @@ extern bool __vibe_check(const wchar_t* file, int line, HRESULT hr) {
 
 #define WIDE2(x) L##x
 #define WIDE1(x) WIDE2(x)
-#define vibe_check(a) __vibe_check(WIDE1(__FILE__),__LINE__,a)
+#define vibe_check(a) _vibe_check(WIDE1(__FILE__),__LINE__,a)
 
 extern void debug_message(const wchar_t* msg) {    
     MessageBoxW(0, msg, L"Debug message", 0);
@@ -99,7 +99,7 @@ extern void debug_message(const wchar_t* msg, int value) {
 }
 
 inline float lerp(float a, float b, float f) {
-    return (a * (1.0 - f)) + (b * f);
+    return (a * (1.0f - f)) + (b * f);
 }
 
 inline double sqr(double x) {
@@ -166,8 +166,8 @@ double floorpo2(double val) {
         wchar_t* fname;
     };
 
-    static GMSound*** gm_sound_mem = (GMSound***)0x6840c0;
-    static uint32_t* gm_sound_count = (uint32_t*)0x6840c8;
+    GMSound*** gm_sound_mem = (GMSound***)0x6840c0;
+    uint32_t* gm_sound_count = (uint32_t*)0x6840c8;
     
     runner_function(void,YY_sound_free,0x00514154,int);
 
@@ -241,6 +241,7 @@ double floorpo2(double val) {
         bool mixing;
         int filter;
         Filter filter_settings;
+        Filter filter_kind_settings;
     };
 
 
@@ -336,6 +337,10 @@ double floorpo2(double val) {
     void dsound_setpause_kind(int, bool);
     int dsound_get_position(SoundInstance*);
     void dsound_set_position(SoundInstance*, int);
+
+//filters
+    void filter_initialize(Filter*);
+    void filter_finalize(Filter*);
 
 
 #pragma endregion
@@ -542,7 +547,7 @@ GMREAL __dsound_getter(double index, double op) {
 }
 
 GMREAL __dsound_insts(double index) {
-    if (index < 0 || index >= RESOURCE_COUNT) return false;
+    if (index < 0 || index >= RESOURCE_COUNT) return 0;
     return (double)sound_resources[(int)index].inst_count;
 }
 
@@ -720,7 +725,7 @@ void dsound_init() {
         BUFFERSAFE = (int)(SYSTEM_SAMPLE_RATE * (50.0 / 1000.0));
         BUFFERLENGTH = SYSTEM_SAMPLE_RATE;
         
-        TertiaryBuffer = (int16_t*)malloc(BUFFERLENGTH * sizeof(int16_t) * 2);
+        TertiaryBuffer = (int16_t*)malloc(sizeof(int16_t) * BUFFERLENGTH * 2);
     
     
     //set up timer callback
@@ -778,9 +783,9 @@ void dsound_thread_update() {
                 //upkeep instance fading
             }
             
-            if (SET_SCHEDULER) {
+            /*if (SET_SCHEDULER) {
                 double pitch_final = inst->sound->pitch * inst->pitch;
-            }
+            }*/
             
             dsound_mixer_thread(inst);
         }
@@ -827,8 +832,7 @@ int dsound_get_free_resource() {
     //holes allowed
     REPEAT(i, RESOURCE_COUNT) {
         //we do not use resource zero
-        if (i>0)
-            if (!sound_resources[i].exists) return i;
+        if (i>0 && !sound_resources[i].exists) return i;
     }
     
     return ERROR_NO_SPACE;
@@ -870,7 +874,7 @@ int dsound_sound_from_instance(int unknown_id) {
     } else {
         //is sound
         if (unknown_id < 0) return ERROR_NON_EXIST;
-        if (!sound_resources[(int)unknown_id].exists) return ERROR_NON_EXIST;
+        if (!sound_resources[unknown_id].exists) return ERROR_NON_EXIST;
         return unknown_id;
     }
 }
@@ -951,7 +955,7 @@ void dsound_load_builtin(int index) {
         
         //apply volume and pan from the sound resource
         sound_resources[index].volume =
-            pow(10.0, (sound->volume) * 3.0 - 1.0) / 100.0;        
+            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;        
         sound_resources[index].pan = sound->pan;
         
         free(buffer);
@@ -967,7 +971,7 @@ void dsound_load_builtin(int index) {
         
         //apply volume and pan from the sound resource
         sound_resources[index].volume =
-            pow(10.0, (sound->volume) * 3.0 - 1.0) / 100.0;        
+            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;        
         sound_resources[index].pan = sound->pan;
         
         //we should also destroy it to save memory
@@ -1034,13 +1038,13 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         
         RiffWaveFmt* format = (RiffWaveFmt*)buffer;
         
-        data = (uint8_t*)(buffer + 16);
+        data = (buffer + 16);
         data_length = format->FormatLength;
         
         //navigate wav blocks until we get to the real data block
             do {        
                 data += data_length + 8;
-                data_length = *(uint32_t*)(data);
+                data_length = *(uint32_t*)data;
             } while (
                 memcmp("data", data - 4, 4) != 0
              && data - buffer < length - 16
@@ -1054,17 +1058,17 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         sample_count = (data_length / channels) / (bits / 8);
         
         data16 = (int16_t*)data;
-        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
+        sample_buffer = (float*)malloc(sizeof(float) * (sample_count+1) * 2);
         
         if (bits == 8) {
             if (channels == 1) REPEAT(i, sample_count) {
                 //mono 8 bit
-                sample_buffer[i*2 + 0] = (data[i] / 128.0 - 1);
+                sample_buffer[i*2 + 0] = data[i] / 128.0 - 1;
                 sample_buffer[i*2 + 1] = sample_buffer[i*2 + 0];
             } else if (channels == 2) REPEAT(i, sample_count) {
                 //stereo 8 bit
-                sample_buffer[i*2 + 0]=(data[i*2 + 0]/128.0 - 1);
-                sample_buffer[i*2 + 1]=(data[i*2 + 1]/128.0 - 1);
+                sample_buffer[i*2 + 0] = data[i*2 + 0] / 128.0 - 1;
+                sample_buffer[i*2 + 1] = data[i*2 + 1] / 128.0 - 1;
             } else {
                 return ERROR_FAIL_LOAD;
             }
@@ -1100,7 +1104,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         data_length = sample_count * channels * 2;
         
         data16 = ogg_data;
-        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
+        sample_buffer = (float*)malloc(sizeof(float) * (sample_count+1) * 2);
         //TODO: mono -> stereo
         REPEAT(i, sample_count) {
             //stereo 16 bit
@@ -1135,7 +1139,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         sample_count = info.samples / channels;
         
         data16 = (int16_t*)info.buffer;
-        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
+        sample_buffer = (float*)malloc(sizeof(float) * (sample_count+1) * 2);
         REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
@@ -1206,7 +1210,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         sample_count = data_length / 4;
         
         data16 = (int16_t*)data;
-        sample_buffer = (float*)malloc((sample_count+1) * 2 * sizeof(float));
+        sample_buffer = (float*)malloc(sizeof(float) * (sample_count+1) * 2);
         REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
@@ -1253,9 +1257,6 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
 int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     SoundResource* sound = &sound_resources[index];
     if (!sound->exists) return ERROR_NON_EXIST;
-    
-    //LPDIRECTSOUNDBUFFER clone;
-    //vibe_check(Device->DuplicateSoundBuffer(sound->buffer, &clone));
     
     int kind = sound->kind;
     
@@ -1312,7 +1313,10 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->persistent = sound->persistent;
     inst->mixing = false;
     inst->filter = sound->filter;
+    
     memcpy(&inst->filter_settings, &sound->filter_settings, sizeof(Filter));
+    memcpy(&inst->filter_kind_settings, &KIND_FILTER_SETTINGS[inst->sound->kind], sizeof(Filter));
+    
     
     sound->inst_count++;
     
@@ -1330,16 +1334,16 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
 }
 
 bool dsound_exists(int index) {
-    if (index < 0) return 0;
+    if (index < 0) return false;
     if (index >= RESOURCE_COUNT) {
         int kind, iid;
         SoundInstance* inst;
-        if (dsound_instance_from_iid((int)index, &kind, &iid, &inst)) {
+        if (dsound_instance_from_iid(index, &kind, &iid, &inst)) {
             return inst->exists;
         }
         return false;
     }
-    return sound_resources[(int)index].exists;
+    return sound_resources[index].exists;
 }
 
 void dsound_stop(int index) {
@@ -1381,6 +1385,8 @@ void dsound_inst_free(SoundInstance* inst) {
         inst->sound->inst_count--;
         inst->buffer->Stop();
         inst->buffer->Release();
+        filter_finalize(&inst->filter_settings);
+        filter_finalize(&inst->filter_kind_settings);
         inst->exists = false;
     }
 }
@@ -1467,13 +1473,9 @@ void dsound_set_pause(int index, bool paused) {
                 inst = &sound_instances[kind][i];
                 if (inst->exists && inst->sound == sound) {
                     if (paused) {
-                        if (inst->playing) {
-                            vibe_check(inst->buffer->Stop());
-                            inst->playing = false;
-                        }
+                        if (inst->playing) dsound_inst_pause(inst);
                     } else {
-                        if (!inst->playing)
-                            dsound_inst_start(inst);
+                        if (!inst->playing) dsound_inst_start(inst);
                     }
                 }
             }
@@ -1516,7 +1518,7 @@ int dsound_get_position(SoundInstance* inst) {
 void dsound_set_position(SoundInstance* inst, int position) {
     //sets buffer position in samples
     
-    inst->play_cursor = (int)(max(0,min((DWORD)position, inst->sound->length-1)));
+    inst->play_cursor = (int)max(0,min((DWORD)position, inst->sound->length-1));
 }
 
 #pragma endregion
@@ -1530,19 +1532,6 @@ typedef void (*FilterFunc)(Filter *, double *, double *);
 
 //passthrough filter
 void filter_pass(Filter* settings, double* signal_l, double* signal_r) {}
-
-
-//simple onetap delay echo
-void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
-    settings->echo_pos = (settings->echo_pos+1)%settings->echo_length;
-    
-    int echo_prev = (settings->echo_pos+1)%settings->echo_length;
-    *signal_l += settings->echo_buffer[echo_prev*2+0];
-    *signal_r += settings->echo_buffer[echo_prev*2+0];
-    
-    settings->echo_buffer[settings->echo_pos*2+0] = *signal_l * settings->echo_feedback;
-    settings->echo_buffer[settings->echo_pos*2+1] = *signal_r * settings->echo_feedback;    
-}
 
 
 //blur-based lowpass
@@ -1568,22 +1557,44 @@ void filter_highpass(Filter* settings, double* signal_l, double* signal_r) {
 }
 
 
+//simple onetap delay echo
+//TODO: echo needs buffer resize support (po2 allocation)
+void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
+    settings->echo_pos = (settings->echo_pos+1)%settings->echo_length;
+    
+    int echo_prev = (settings->echo_pos+1)%settings->echo_length;
+    *signal_l += settings->echo_buffer[echo_prev*2 + 0];
+    *signal_r += settings->echo_buffer[echo_prev*2 + 1];
+    
+    settings->echo_buffer[settings->echo_pos*2 + 0] = *signal_l * settings->echo_feedback;
+    settings->echo_buffer[settings->echo_pos*2 + 1] = *signal_r * settings->echo_feedback;    
+}
+
+
 //filter internals
 FilterFunc FILTER_LIST[FILTER_COUNT] = {
     &filter_pass,
     &filter_lowpass,
     &filter_highpass,
-    &filter_echo
+    &filter_echo,
 };
 
 void filter_initialize(Filter* filter) {
     if (filter->echo_length != filter->echo_allocated_length) {
-        if (filter->echo_allocated_length)
-            free(filter->echo_buffer);
-        if (filter->echo_length)
-            filter->echo_buffer = (double*)malloc(filter->echo_length*sizeof(double)*2);
+        filter_finalize(filter);
+        
+        if (filter->echo_length) {
+            filter->echo_buffer
+                = (double*)malloc(sizeof(double) * filter->echo_length * 2);
+        }
+        
         filter->echo_allocated_length = filter->echo_length;
     }
+}
+
+void filter_finalize(Filter* filter) {
+    if (filter->echo_allocated_length)
+        free(filter->echo_buffer);
 }
 
 
@@ -1637,143 +1648,145 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     
 // START MIXER --------------------------------------------------------------//
+
+
+    double
+        mix_left,
+        mix_right,
+        mix_normal = 0;
+        
+    float* data = inst->sound->buffer;
+    int length = inst->sound->length;
+    double pc = inst->play_cursor;
     
-        double
-            mix_left,
-            mix_right,
-            mix_normal = 0;
-            
-        float* data = inst->sound->buffer;
-        int length = inst->sound->length;
-        double pc = inst->play_cursor;
-        
-        bool upkeep_looping = (
-            inst->looping && (
-                inst->loop_count < inst->loop_c ||
-                inst->loop_c == 0
-            )
-        );
-        
-        double pitch_final;
+    bool upkeep_looping = (
+        inst->looping && (
+            inst->loop_count < inst->loop_c ||
+            inst->loop_c == 0
+        )
+    );
+    
+    double pitch_final;
 
-        if (SET_MASTERING)
-            pitch_final = KIND_PITCH[inst->sound->kind] * inst->sound->pitch * inst->pitch;
-        else
-            pitch_final = inst->pitch;
-        
-        int count = max(1, (int)floor(pitch_final / floorpo2(pitch_final / KIND_PRECISION[inst->sound->kind])));
-        double stride = pitch_final / count;
+    if (SET_MASTERING)
+        pitch_final = KIND_PITCH[inst->sound->kind] * inst->sound->pitch * inst->pitch;
+    else
+        pitch_final = inst->pitch;
+    
+    int count = max(1, (int)floor(pitch_final / floorpo2(pitch_final / KIND_PRECISION[inst->sound->kind])));
+    double stride = pitch_final / count;
 
-        mix_normal = (1.0 - sqr(pitch_final / MAX_PITCH)) / count;
+    mix_normal = (1.0 - sqr(pitch_final / MAX_PITCH)) / count;
+    
+    //write sentinel sample depending on what operation we are doing
+    if (inst->looping) {
+        data[length] = data[0];
+        data[length+1] = data[1];
+    } else {
+        data[length] = 0;
+        data[length+1] = 0;
+    }
+    
+    //initialize filters
+        FilterFunc filter_kind = FILTER_LIST[KIND_FILTER[inst->sound->kind]];
+        FilterFunc filter_instance = FILTER_LIST[inst->filter];
         
-        //write sentinel sample depending on what operation we are doing
-        if (inst->looping) {
-            data[length] = data[0];
-            data[length+1] = data[1];
-        } else {
-            data[length] = 0;
-            data[length+1] = 0;
-        }
+        Filter* filter_kind_settings = &inst->filter_kind_settings;
+        Filter* filter_inst_settings = &inst->filter_settings;
         
-        //initialize filters
-            FilterFunc filter_kind = FILTER_LIST[KIND_FILTER[inst->sound->kind]];
-            FilterFunc filter_instance = FILTER_LIST[inst->filter];
+        filter_initialize(filter_kind_settings);
+        filter_initialize(filter_inst_settings);
+    
+    //TODO: reduce loop size when approaching EOF from either direction
+    
+    //TODO: itd causes clicks when changing the pan quickly
+    double pan_final = max(-1.0,min(1.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan));
+    float itd = pan_final * ITD_OFFSET * inst->sound->frequency;
+    
+    bool mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc<length-1);
+    
+    REPEAT(sample,samples) {
+        mix_left = 0;
+        mix_right = 0;
+        
+        if (mixer_enabled) {            
+            int addr,addr_r;
+            float frac;
             
-            Filter* filter_kind_settings = &KIND_FILTER_SETTINGS[inst->sound->kind];
-            Filter* filter_instance_settings = &inst->filter_settings;
+            addr = ((int)pc)*2;
+            addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
             
-            filter_initialize(filter_kind_settings);
-            filter_initialize(filter_instance_settings);
-        
-        //TODO: reduce loop size when approaching EOF from either direction
-        
-        double pan_final=max(-1.0,min(1.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan));
-        
-        //TODO: itd causes clicks when changing the pan quickly
-        float itd = (pan_final) * ITD_OFFSET * inst->sound->frequency;
-        
-        bool mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc<length-1);
-        
-        REPEAT(sample,samples) {
-            mix_left = 0;
-            mix_right = 0;
+            float old_left = data[addr + 0];
+            float old_right = data[addr_r + 1];
             
-            if (mixer_enabled) {            
-                int addr,addr_r;
-                float frac;
+            float new_left, new_right;
+            
+            //TODO: check why sounds playing backwards can't loop properly
+            if (stride > 0) REPEAT(count) {
+                
+                new_left = data[addr + 2];
+                new_right = data[addr_r + 3];
+                
+                frac = (float)fmod(pc,1);
+                mix_left += lerp(old_left, new_left, frac);
+                mix_right += lerp(old_right, new_right, frac);
+                
+                old_left = new_left;
+                old_right = new_right;
+                
+                pc += stride;
+                
+                if (pc >= inst->loop_b) {
+                    if (upkeep_looping) {
+                        pc = fmod(pc - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a;
+                        inst->loop_count += 1;
+                    } else if (pc > length-1) {
+                        mixer_enabled = false;
+                    }
+                }
                 
                 addr = ((int)pc)*2;
                 addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
+            } else REPEAT(count) {
                 
-                float old_left = data[addr + 0];
-                float old_right = data[addr_r + 1];
+                new_left = data[addr + 2];
+                new_right = data[addr + 3];
                 
-                float new_left, new_right;
+                frac = (float)fmod(pc,1);
+                mix_left += lerp(old_left, new_left, frac);
+                mix_right += lerp(old_right, new_right, frac);
                 
-                //TODO: check why sounds playing backwards can't loop properly
-                if (stride > 0) REPEAT(count) {
-                    
-                    new_left = data[addr + 2];
-                    new_right = data[addr_r + 3];
-                    
-                    frac = (float)fmod(pc,1);
-                    mix_left += lerp(old_left, new_left, frac);
-                    mix_right += lerp(old_right, new_right, frac);
-                    
-                    old_left = new_left;
-                    old_right = new_right;
-                    
-                    pc += stride;
-                    
-                    if (pc >= inst->loop_b) {
-                        if (upkeep_looping) {
-                            pc = fmod(pc - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a;
-                            inst->loop_count += 1;
-                        } else if (pc > length-1) mixer_enabled = false;
-                    }
-                    
-                    addr = ((int)pc)*2;
-                    addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
-                } else REPEAT(count) {
-                    
-                    new_left = data[addr + 2];
-                    new_right = data[addr + 3];
-                    
-                    frac = (float)fmod(pc,1);
-                    mix_left += lerp(old_left, new_left, frac);
-                    mix_right += lerp(old_right, new_right, frac);
-                    
-                    old_left = new_left;
-                    old_right = new_right;
-                    
-                    pc += stride;
-                    
-                    if (upkeep_looping && pc < inst->loop_a) {
-                        //TODO: proper backwards loop upkeep
-                        pc += inst->loop_b - inst->loop_a;
-                        inst->loop_count += 1;
-                    }
-                    
-                    addr = ((int)pc)*2;
+                old_left = new_left;
+                old_right = new_right;
+                
+                pc += stride;
+                
+                if (upkeep_looping && pc < inst->loop_a) {
+                    //TODO: proper backwards loop upkeep
+                    pc += inst->loop_b - inst->loop_a;
+                    inst->loop_count += 1;
                 }
                 
-                mix_left *= mix_normal;
-                mix_right *= mix_normal; 
+                addr = ((int)pc)*2;
             }
             
-            filter_kind(filter_kind_settings, &mix_left, &mix_right);
-            filter_instance(filter_instance_settings, &mix_left, &mix_right);
-            
-            TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
-            TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);
+            mix_left *= mix_normal;
+            mix_right *= mix_normal; 
         }
         
-        inst->play_cursor = pc;
+        filter_kind(filter_kind_settings, &mix_left, &mix_right);
+        filter_instance(filter_inst_settings, &mix_left, &mix_right);
         
-        if (inst->play_cursor >= inst->sound->length) {
-            inst->playing = false;
-            //todo: mark it as "done" and wait for the play cursor to hit the write area to stop the buffer
-        }
+        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
+        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);
+    }
+    
+    inst->play_cursor = pc;
+    
+    if (inst->play_cursor >= inst->sound->length) {
+        inst->playing = false;
+        //todo: mark it as "done" and wait for the play cursor to hit the write area to stop the buffer
+    }
     
     
 // END MIXER ----------------------------------------------------------------//
