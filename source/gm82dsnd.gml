@@ -670,6 +670,7 @@
 
 // kinds --------------------------------------------------------------------//
 
+
 #define sound_kind_pause
     ///sound_kind_pause(kind)
     __dsound_setpause_kind(argument0,1)
@@ -770,6 +771,7 @@
 
 // effects ------------------------------------------------------------------//
 
+
 #define sound_kind_filter_set
     ///sound_kind_filter_set(kind,filter,amount,options...)
     //kind: sound kind (0 - 7)
@@ -812,5 +814,23 @@
     __dsound_error_effects()
 #define sound_effect_set
     __dsound_error_effects()
+
+
+// action overrides ---------------------------------------------------------//
+
+
+#define action_sound
+    if (argument1) sound_loop(argument0)
+    else sound_play(argument0)
+
+
+#define action_if_sound
+    return sound_isplaying(argument0)
+
+
+#define action_end_sound
+    sound_stop(argument0)
+
+
 //
 //
