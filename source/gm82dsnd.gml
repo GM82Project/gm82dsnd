@@ -816,7 +816,7 @@
     __dsound_error_effects()
 
 
-// action overrides ---------------------------------------------------------//
+// drag and drop overrides --------------------------------------------------//
 
 
 #define action_sound
