@@ -1602,13 +1602,20 @@ void filter_initialize(Filter* filter) {
 }
 
 void filter_finalize(Filter* filter) {
-    if (filter->echo_allocated_length)
+    if (filter->echo_allocated_length) {
         free(filter->echo_buffer);
+        filter->echo_allocated_length = 0;
+    }
 }
 
 
 //---------------------------------------------------------------------------//
 #pragma region mixer
+
+
+inline double fmodwrap(double a, double b) {
+    return fmod(fmod(a, b) + b, b);
+}
 
 
 void dsound_mixer_thread(SoundInstance* inst) {
@@ -1708,11 +1715,16 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     //TODO: reduce loop size when approaching EOF from either direction
     
-    //TODO: itd causes clicks when changing the pan quickly
+    //TODO: itd causes clicks when changing the pan quickly -
+    //need to store the last mixed sample in the instance, and lerp from that
+    //i think whenever pan changes, i add a small lerp factor that decays over 50 or so samples
+    
     double pan_final = max(-1.0,min(1.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan));
     float itd = pan_final * ITD_OFFSET * inst->sound->frequency;
     
     bool mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc<length-1);
+    
+    double loop_length = inst->loop_b - inst->loop_a;
     
     REPEAT(sample,samples) {
         mix_left = 0;
@@ -1723,14 +1735,13 @@ void dsound_mixer_thread(SoundInstance* inst) {
             float frac;
             
             addr = ((int)pc)*2;
-            addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
+            addr_r = ((int)fmod(pc + itd - inst->loop_a,loop_length) + inst->loop_a)*2;
             
             float old_left = data[addr + 0];
             float old_right = data[addr_r + 1];
             
             float new_left, new_right;
             
-            //TODO: check why sounds playing backwards can't loop properly
             if (stride > 0) REPEAT(count) {
                 
                 new_left = data[addr + 2];
@@ -1747,19 +1758,19 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 
                 if (pc >= inst->loop_b) {
                     if (upkeep_looping) {
-                        pc = fmod(pc - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a;
+                        pc = fmodwrap(pc - inst->loop_a,loop_length) + inst->loop_a;
                         inst->loop_count += 1;
-                    } else if (pc > length-1) {
+                    } else if (pc >= length-1) {
                         mixer_enabled = false;
                     }
                 }
                 
                 addr = ((int)pc)*2;
-                addr_r = ((int)fmod(pc + itd - inst->loop_a,inst->loop_b - inst->loop_a) + inst->loop_a)*2;
+                addr_r = ((int)fmodwrap(pc + itd - inst->loop_a, loop_length) + inst->loop_a)*2;
             } else REPEAT(count) {
                 
                 new_left = data[addr + 2];
-                new_right = data[addr + 3];
+                new_right = data[addr_r + 3];
                 
                 frac = (float)fmod(pc,1);
                 mix_left += lerp(old_left, new_left, frac);
@@ -1770,13 +1781,17 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 
                 pc += stride;
                 
-                if (upkeep_looping && pc < inst->loop_a) {
-                    //TODO: proper backwards loop upkeep
-                    pc += inst->loop_b - inst->loop_a;
-                    inst->loop_count += 1;
+                if (pc < inst->loop_a) {
+                    if (upkeep_looping) {
+                        pc = fmodwrap(pc - inst->loop_a, loop_length) + inst->loop_a;
+                        inst->loop_count += 1;
+                    } else if (pc < 0) {
+                        mixer_enabled = false;
+                    }
                 }
                 
                 addr = ((int)pc)*2;
+                addr_r = ((int)fmodwrap(pc + itd - inst->loop_a, loop_length) + inst->loop_a)*2;
             }
             
             mix_left *= mix_normal;
