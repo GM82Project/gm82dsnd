@@ -1105,8 +1105,12 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         
         data16 = ogg_data;
         sample_buffer = (float*)malloc(sizeof(float) * (sample_count+1) * 2);
-        //TODO: mono -> stereo
-        REPEAT(i, sample_count) {
+        
+        if (channels == 1) REPEAT(i, sample_count) {
+            //stereo 16 bit
+            sample_buffer[i*2 + 0] = data16[i] / 32768.0;
+            sample_buffer[i*2 + 1] = sample_buffer[i*2 + 0];
+        } else if (channels == 2) REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
             sample_buffer[i*2 + 1] = data16[i*2 + 1] / 32768.0;
@@ -1140,7 +1144,12 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         
         data16 = (int16_t*)info.buffer;
         sample_buffer = (float*)malloc(sizeof(float) * (sample_count+1) * 2);
-        REPEAT(i, sample_count) {
+        
+        if (channels == 1) REPEAT(i, sample_count) {
+            //stereo 16 bit
+            sample_buffer[i*2 + 0] = data16[i] / 32768.0;
+            sample_buffer[i*2 + 1] = sample_buffer[i*2 + 0];
+        } else if (channels == 2) REPEAT(i, sample_count) {
             //stereo 16 bit
             sample_buffer[i*2 + 0] = data16[i*2 + 0] / 32768.0;
             sample_buffer[i*2 + 1] = data16[i*2 + 1] / 32768.0;
