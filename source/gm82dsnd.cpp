@@ -51,15 +51,15 @@
 #define GMREAL extern "C" __declspec(dllexport) double __cdecl
 #define GMSTR extern "C" __declspec(dllexport) char* __cdecl
 
-#define ERROR_GENERIC     -1
-#define ERROR_NON_EXIST   -2
-#define ERROR_FAIL_LOAD   -3
-#define ERROR_NO_SPACE    -4
+#define ERROR_GENERIC     (-1)
+#define ERROR_NON_EXIST   (-2)
+#define ERROR_FAIL_LOAD   (-3)
+#define ERROR_NO_SPACE    (-4)
 
 #define EXPAND(x) x
 #define GET_MACRO(_1, _2, NAME, ...) NAME
 
-#define REPEAT2(x,n) for (int x = 0; x < (n); ++x)
+#define REPEAT2(x,n) for (int (x) = 0; (x) < (n); ++(x))
 #define REPEAT1(n) for (int _ = 0; _ < (n); ++_)
 #define REPEAT(...) EXPAND(GET_MACRO(__VA_ARGS__, REPEAT2, REPEAT1)(__VA_ARGS__))
 
@@ -71,7 +71,7 @@
 #pragma region helpers
 
 
-extern bool _vibe_check(const wchar_t* file, int line, HRESULT hr) {
+bool int_vibe_check(const wchar_t* file, int line, HRESULT hr) {
     if (SUCCEEDED(hr)) return false;
     wchar_t buf[1024];
     _snwprintf_s(
@@ -86,13 +86,13 @@ extern bool _vibe_check(const wchar_t* file, int line, HRESULT hr) {
 
 #define WIDE2(x) L##x
 #define WIDE1(x) WIDE2(x)
-#define vibe_check(a) _vibe_check(WIDE1(__FILE__),__LINE__,a)
+#define vibe_check(a) int_vibe_check(WIDE1(__FILE__),__LINE__,a)
 
-extern void debug_message(const wchar_t* msg) {    
+void debug_message(const wchar_t* msg) {    
     MessageBoxW(0, msg, L"Debug message", 0);
 }
 
-extern void debug_message(const wchar_t* msg, int value) {    
+void debug_message(const wchar_t* msg, int value) {    
     wchar_t buf[1024];
     _snwprintf_s(buf, 1024, msg, value);
     MessageBoxW(0, buf, L"Debug message", 0);
@@ -183,7 +183,6 @@ double floorpo2(double val) {
         double highpass_r = 0.0;
         double highpass_a = 1.0;
         
-        //TODO: deallocate the echo buffer from idle instances
         double echo_feedback = 0.5;
         int echo_length = 5000;
         double* echo_buffer;
@@ -395,16 +394,16 @@ int system_get_primary_samplerate() {
     //or a reasonable default if not possible
     
     HRESULT hr;
-    IMMDevice * pDevice = NULL;
-    IMMDeviceEnumerator * pEnumerator = NULL;
-    IPropertyStore* store = NULL;
+    IMMDevice * pDevice = nullptr;
+    IMMDeviceEnumerator * pEnumerator = nullptr;
+    IPropertyStore* store = nullptr;
     PWAVEFORMATEX deviceFormatProperties;
     PROPVARIANT prop;
 
-    CoInitialize(NULL);
+    CoInitialize(nullptr);
 
     hr = CoCreateInstance(
-        __uuidof(MMDeviceEnumerator), NULL,
+        __uuidof(MMDeviceEnumerator), nullptr,
         CLSCTX_ALL,
         __uuidof(IMMDeviceEnumerator), (LPVOID *)&pEnumerator
     );
@@ -490,14 +489,15 @@ GMREAL __dsound_setter(double index, double op, double value) {
     
     if (!sound_resources[(int)index].exists) return 0;
     
+    int id = (int)index;
     switch ((int)op) {
-        case 0: sound_resources[(int)index].volume = min(1.0,max(0.0,value)); break;
-        case 1: sound_resources[(int)index].pan    = min(2.0,max(-2.0,value)); break;
-        case 2: sound_resources[(int)index].pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
-        case 4: sound_resources[(int)index].kind   = (int)value; break;
-        case 5: sound_resources[(int)index].loop_a = (int)value; break;
-        case 6: sound_resources[(int)index].loop_b = ((int)value)-1; break;
-        case 9: sound_resources[(int)index].loop_c = (int)value; break;
+        case 0: sound_resources[id].volume = min(1.0,max(0.0,value)); break;
+        case 1: sound_resources[id].pan    = min(2.0,max(-2.0,value)); break;
+        case 2: sound_resources[id].pitch  = min(MAX_PITCH,max(-MAX_PITCH,value)); break;
+        case 4: sound_resources[id].kind   = (int)value; break;
+        case 5: sound_resources[id].loop_a = (int)value; break;
+        case 6: sound_resources[id].loop_b = ((int)value)-1; break;
+        case 9: sound_resources[id].loop_c = (int)value; break;
     }
     
     return 0;
@@ -530,17 +530,18 @@ GMREAL __dsound_getter(double index, double op) {
     
     if (!sound_resources[(int)index].exists) return ERROR_NON_EXIST;
     
+    int id = (int)index;
     switch ((int)op) {
-        case 0: return sound_resources[(int)index].volume;
-        case 1: return sound_resources[(int)index].pan;
-        case 2: return sound_resources[(int)index].pitch;
-        case 3: return (double)sound_resources[(int)index].preload;
-        case 4: return (double)sound_resources[(int)index].kind;
-        case 5: return (double)sound_resources[(int)index].loop_a;
-        case 6: return (double)sound_resources[(int)index].loop_b;
-        case 7: return (double)sound_resources[(int)index].frequency;
-        case 8: return (double)sound_resources[(int)index].length;
-        case 9: return (double)sound_resources[(int)index].loop_c;
+        case 0: return sound_resources[id].volume;
+        case 1: return sound_resources[id].pan;
+        case 2: return sound_resources[id].pitch;
+        case 3: return (double)sound_resources[id].preload;
+        case 4: return (double)sound_resources[id].kind;
+        case 5: return (double)sound_resources[id].loop_a;
+        case 6: return (double)sound_resources[id].loop_b;
+        case 7: return (double)sound_resources[id].frequency;
+        case 8: return (double)sound_resources[id].length;
+        case 9: return (double)sound_resources[id].loop_c;
     }
     
     return ERROR_GENERIC;
@@ -683,7 +684,7 @@ void dsound_hook() {
     
     REPEAT(i, BUILTIN_COUNT) {
         sound=(*gm_sound_mem)[i];
-        if (sound) {
+        if (sound != nullptr) {
             sound_resources[i].preload = (sound->preload>0);
             sound->preload = 0;
         }
@@ -698,7 +699,7 @@ void dsound_init() {
         
         //debug_message(L"system sample %i",SYSTEM_SAMPLE_RATE);
         
-        vibe_check(DirectSoundCreate(NULL, &Device, NULL));
+        vibe_check(DirectSoundCreate(nullptr, &Device, nullptr));
         
         //you're supposed to use your application's window here but the
         //desktop window works and i haven't been able to find any problems.
@@ -713,11 +714,11 @@ void dsound_init() {
         vibe_check(Device->CreateSoundBuffer(
             describe_buffer(
                 DSBCAPS_PRIMARYBUFFER,
-                NULL,
+                nullptr,
                 0
             ),
             &PrimaryBuffer,
-            NULL
+            nullptr
         ));
         vibe_check(PrimaryBuffer->Play(0, 0, DSBPLAY_LOOPING));
         
@@ -745,7 +746,7 @@ void dsound_init() {
     
     
     //load builtin sounds
-        REPEAT(i, BUILTIN_COUNT) if ((*gm_sound_mem)[i]) {
+        REPEAT(i, BUILTIN_COUNT) if ((*gm_sound_mem)[i] != nullptr) {
             dsound_load_builtin(i);
         }
         LAST_SND_ID = BUILTIN_COUNT;
@@ -871,17 +872,16 @@ int dsound_sound_from_instance(int unknown_id) {
         //is instance; verify
         int kind, iid;
         SoundInstance* inst;
-        if (dsound_instance_from_iid(unknown_id, &kind, &iid, &inst)) {
+        if (dsound_instance_from_iid(unknown_id, &kind, &iid, &inst))
             return inst->sound->index;
-        } else {
-            return ERROR_NON_EXIST;
-        }
-    } else {
-        //is sound
-        if (unknown_id < 0) return ERROR_NON_EXIST;
-        if (!sound_resources[unknown_id].exists) return ERROR_NON_EXIST;
-        return unknown_id;
+        
+        return ERROR_NON_EXIST;
     }
+    
+    //is sound
+    if (unknown_id < 0) return ERROR_NON_EXIST;
+    if (!sound_resources[unknown_id].exists) return ERROR_NON_EXIST;
+    return unknown_id;    
 }
 
 bool dsound_instance_from_iid(
@@ -935,24 +935,24 @@ void dsound_load_builtin(int index) {
     GMSound* sound = (*gm_sound_mem)[index];
     TMemoryStream* memstream = sound->memstream;
     
-    if (memstream == NULL) {
+    if (memstream == nullptr) {
         //if there is no memory stream in the sound struct, then that means
         //we are looking at an exported "external codec" sound file...
         
         //or an empty sound resource.
-        if (sound->fname == NULL) {
+        if (sound->fname == nullptr) {
             return;
         }
         
         //the path to the temp file is stored on this field
         FILE* file = _wfopen(sound->fname, L"rb");
         
-        if (file == NULL) return;
+        if (file == nullptr) return;
         
         fseek(file, 0, SEEK_END);
         int size = ftell(file);
         fseek(file, 0, SEEK_SET);        
-        uint8_t* buffer = (uint8_t*)malloc(size);
+        auto buffer = (uint8_t*)malloc(size);
         fread(buffer, size, 1, file);
         fclose(file);
         
@@ -989,12 +989,12 @@ int dsound_add_file(char* fname, int kind) {
     //adds a new sound resource from disk
     
     FILE* file = fopen(fname, "rb");
-    if (file == NULL) return ERROR_NON_EXIST;
+    if (file == nullptr) return ERROR_NON_EXIST;
     
     fseek(file, 0, SEEK_END);
     int size = ftell(file);
     fseek(file, 0, SEEK_SET);        
-    uint8_t* buffer = (uint8_t*)malloc(size);
+    auto buffer = (uint8_t*)malloc(size);
     fread(buffer, size, 1, file);
     fclose(file);
     
@@ -1041,7 +1041,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         //read wav
         mode = 0;
         
-        RiffWaveFmt* format = (RiffWaveFmt*)buffer;
+        auto format = (RiffWaveFmt*)buffer;
         
         data = (buffer + 16);
         data_length = format->FormatLength;
@@ -1097,7 +1097,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         //read ogg
         mode = 1;
 
-        int16_t* ogg_data = NULL;
+        int16_t* ogg_data = nullptr;
         sample_count = stb_vorbis_decode_memory(
             (const uint8_t*)buffer, length,
             &channels, &samplerate, &ogg_data
@@ -1135,8 +1135,8 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
             &mp3d,
             (const uint8_t*)buffer, length,
             &info,
-            NULL, NULL
-        )) {
+            nullptr, nullptr
+        ) > 0) {
             return ERROR_FAIL_LOAD;
         }     
         
@@ -1292,7 +1292,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
             BUFFERLENGTH * 2 * 2
         ),
         &secbuffer,
-        NULL
+        nullptr
     ));
     
     double volume_final = KIND_VOLUME[sound->kind] * sound->volume * min(1.0,max(0.0,vol)) * VOLUME;
@@ -1596,7 +1596,7 @@ void filter_initialize(Filter* filter) {
     if (filter->echo_length != filter->echo_allocated_length) {
         filter_finalize(filter);
         
-        if (filter->echo_length) {
+        if (filter->echo_length > 0) {
             filter->echo_buffer
                 = (double*)malloc(sizeof(double) * filter->echo_length * 2);
         }
@@ -1606,7 +1606,7 @@ void filter_initialize(Filter* filter) {
 }
 
 void filter_finalize(Filter* filter) {
-    if (filter->echo_allocated_length) {
+    if (filter->echo_allocated_length > 0) {
         free(filter->echo_buffer);
         filter->echo_allocated_length = 0;
     }
@@ -1646,6 +1646,7 @@ inline void looper_forward(double* pc, bool* mixing) {
         }
     }
 }
+
 inline void looper_backward(double* pc, bool* mixing) {
     if (*pc < LOOPER_A) {
         if (LOOPER_DO) {
@@ -1701,7 +1702,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     
 // START MIXER --------------------------------------------------------------//
-    //TODO: itd causes clicks when changing the pan quickly -
+    //TODO: itd causes clicks when changing the pan quickly
     //need to store the last mixed sample in the instance, and lerp from that
     //i think whenever pan changes, i add a small lerp factor that decays over 50 or so samples
 
@@ -1769,11 +1770,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
         
         loop_length = inst->loop_b - inst->loop_a;
         
-        if (stride>0) {
-            looper_function = &looper_forward;
-        } else {
-            looper_function = &looper_backward;
-        }
+        if (stride >= 0) looper_function = &looper_forward;
+        else             looper_function = &looper_backward;
         
         LOOPER_INST = inst;
         LOOPER_A = inst->loop_a;
@@ -1787,9 +1785,10 @@ void dsound_mixer_thread(SoundInstance* inst) {
             )
         );
     
-    
+    /*
     ULONGLONG now;
     QueryPerformanceCounter((LARGE_INTEGER*)&now);
+    */
     
     REPEAT(sample,samples) {
         mix_left = 0;
@@ -1837,9 +1836,11 @@ void dsound_mixer_thread(SoundInstance* inst) {
         TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);
     }
     
+    /*
     ULONGLONG again;
     QueryPerformanceCounter((LARGE_INTEGER*)&again);
-        timer = (double)((again-now));
+        timer = (double)(again-now);
+    */
     
     inst->play_cursor = pc;
     
@@ -1873,7 +1874,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
         memcpy(lock_chunk1, TertiaryBuffer, lock_size1);
         //note to future renex: pointer addition is sized!
         //thanks floogle
-        if (lock_chunk2 != NULL) 
+        if (lock_chunk2 != nullptr) 
             memcpy(lock_chunk2, (char*)TertiaryBuffer + lock_size1, lock_size2);
     
     
