@@ -623,16 +623,18 @@
     
     Instead, we offer Filters:
     
-- sound_kind_filter_set(kind,filter,amount,options...)
+- sound_kind_filter_set(kind,slot,filter,amount,options...)
     kind: sound kind (0 - 7)
+    slot: filter slot (0 - 3)    
     filter: filter_ constants
     amount: dry-wet mix (0.0 - 1.0)
     options: filter-specific options
     Sets a filter on a sound kind. Any sounds of this kind will have this
     filter applied to them.
 
-- sound_filter_set(index,filter,amount,options...)
+- sound_filter_set(index,slot,filter,amount,options...)
     index: sound or instance
+    slot: filter slot (0 - 3)    
     filter: filter_ constants
     amount: dry-wet mix (0.0 - 1.0)
     options: filter-specific options
@@ -640,20 +642,25 @@
     this filter applied to them.
 
 
- -> When a kind has a filter, and an instance has a filter, both filters are
-    applied in that order.
+ -> There are four slots 0 through 3 usable for filters, both on kinds and on
+    individual instances. All four kind filters are applied first, then all
+    four instance filters are applied second, in order.
     
  -> The extra kinds extra1 - extra4 can be used to organize filter groups.
     
  -> Careful about adding a large amount of filters, as it incurs a performance
     penalty on the audio engine.
+
+ -> When you set a filter on a sound type, new instances of that sound will
+    copy the filter settings, but the settings are not "linked" - so if you
+    then change the sound filter again, existing instances will not receive
+    the changes. This works the same as 'volume', 'pitch' etc.
     
     
     Available filters:
     
     filter_none (0):
-        No filter.
-        Use this option to disable filtering.
+        No filter. Use this option to disable filtering.
     
     filter_lowpass (1):
         Low-pass filter, removes high frequencies.
@@ -691,18 +698,20 @@
     although I'd be really surprised to see a real usecase for more than
     a tenth of a million sounds in a single game.
     
+    The 4 effect per sound limit is a design choice and is configurable
+    through a macro.
+    
     The 8 kind limit is also configurable through a macro, if needed be.
     
-    The 3 effect per sound limit is to keep the mixer thread as branchless
-    as possible, to preserve performance.
-
 
   On Effects
 
     Emulating Game Maker's vanilla sound effects is difficult, so instead we
     opted to implement some filters that are more directly useful for
     videogame purposes. The filters are a little expensive, since they need to
-    process every sample that comes through the mixer.
+    process every sample that comes through the mixer, so you need to be a
+    little careful not to overload the audio engine since that may cause
+    audible glitches.
 
 
   On Preloading
@@ -750,6 +759,7 @@
   - buffer add raw and etc
   - instance 3d sound computation in frame update
   - instance fading upkeep in timer routine
+  - filter clear function
 
 
 -------------------------------------------------------------------------------

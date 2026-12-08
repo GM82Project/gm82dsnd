@@ -269,7 +269,7 @@
 					"name": "sound_filter_set",
 					"extname": "",
 					"calltype": 2,
-					"helpline": "sound_filter_set(index,filter,amount,options...)",
+					"helpline": "sound_filter_set(index,slot,filter,amount,options...)",
 					"hidden": false,
 					"argtypes": null,
 					"returntype": 2
@@ -451,7 +451,7 @@
 					"name": "sound_kind_filter_set",
 					"extname": "",
 					"calltype": 2,
-					"helpline": "sound_kind_filter_set(kind,filter,amount,options...)",
+					"helpline": "sound_kind_filter_set(kind,slot,filter,amount,options...)",
 					"hidden": false,
 					"argtypes": null,
 					"returntype": 2
@@ -1250,6 +1250,7 @@
 					"hidden": true,
 					"argtypes": [
 						2,
+						2,
 						2
 					],
 					"returntype": 2
@@ -1425,6 +1426,7 @@
 					"helpline": "",
 					"hidden": true,
 					"argtypes": [
+						2,
 						2,
 						2
 					],

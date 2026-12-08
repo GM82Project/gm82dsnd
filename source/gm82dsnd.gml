@@ -774,24 +774,30 @@
 
 
 #define sound_kind_filter_set
-    ///sound_kind_filter_set(kind,filter,amount,options...)
+    ///sound_kind_filter_set(kind,slot,filter,amount,options...)
     //kind: sound kind (0 - 7)
+    //slot: filter slot (0 - 3)
     //filter: filter_ constants
     //amount: dry-wet mix (0.0 - 1.0)
     //options: filter-specific options
     //Sets a filter on a sound kind. Any sounds of this kind will have this filter applied to them.
 
-    if (argument0<0 or argument0>=8) {
+    if (argument0<0 or argument0>7) {
         __dsound_error("sound_kind_filter_set","Invalid kind ("+string(argument0)+")")
         exit
     }
+    if (argument1<0 or argument1>3) {
+        __dsound_error("sound_kind_filter_set","Invalid filter slot ("+string(argument1)+")")
+        exit
+    }
     
-    __dsound_kindsetfilter(argument0,argument1)
+    __dsound_kindsetfilter(argument1,argument0,argument2)
 
 
 #define sound_filter_set
-    ///sound_filter_set(index,filter,amount,options...)
+    ///sound_filter_set(index,slot,filter,amount,options...)
     //index: sound or instance
+    //slot: filter slot (0 - 3)
     //filter: filter_ constants
     //amount: dry-wet mix (0.0 - 1.0)
     //options: filter-specific options
@@ -801,7 +807,12 @@
     __snd=__dsound_name_parser(argument0,"sound_filter_set",false)
     if (__snd<0) exit
     
-    __dsound_setfilter(__snd,argument1)
+    if (argument1<0 or argument1>3) {
+        __dsound_error("sound_filter_set","Invalid filter slot ("+string(argument1)+")")
+        exit
+    }
+    
+    __dsound_setfilter(argument1,__snd,argument2)
 
 
 #define sound_effect_chorus

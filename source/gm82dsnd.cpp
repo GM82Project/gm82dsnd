@@ -118,6 +118,17 @@ double floorpo2(double val) {
 #pragma region types and globals
 
 
+//constants
+    #define THREAD_MS           15
+    #define RESOURCE_COUNT      100000
+    #define INSTANCE_COUNT      100
+    #define NUM_KINDS           8
+    #define MAX_PITCH           1000.0
+    #define ITD_OFFSET          0.00066
+    #define NUM_FILTERS         4
+    #define NUM_FILTER_SLOTS    4
+
+
 //directsound
     LPDIRECTSOUND Device;
     LPDIRECTSOUNDBUFFER PrimaryBuffer;
@@ -208,8 +219,8 @@ double floorpo2(double val) {
         bool loaded;
         bool persistent;
         bool preload;
-        int filter;
-        Filter filter_settings;
+        int filter[NUM_FILTER_SLOTS];
+        Filter filter_settings[NUM_FILTER_SLOTS];
     };
 
     struct SoundInstance {
@@ -237,24 +248,14 @@ double floorpo2(double val) {
         bool fading;        
         bool persistent;
         bool scheduled;
-        int filter;
-        Filter filter_settings;
-        Filter filter_kind_settings;
+        int filter[NUM_FILTER_SLOTS];
+        Filter filter_settings[NUM_FILTER_SLOTS];
+        Filter filter_kind_settings[NUM_FILTER_SLOTS];
     };
 
 
 //Libxmp
     xmp_context XMP_CONTEXT;
-
-
-//constants
-    #define THREAD_MS       15
-    #define RESOURCE_COUNT  100000
-    #define INSTANCE_COUNT  100
-    #define NUM_KINDS       8
-    #define MAX_PITCH       1000.0
-    #define ITD_OFFSET      0.00066
-    #define FILTER_COUNT    4
 
 
 //mixer
@@ -281,8 +282,8 @@ double floorpo2(double val) {
     float KIND_PAN[NUM_KINDS];
     float KIND_PITCH[NUM_KINDS];
     float KIND_PRECISION[NUM_KINDS];
-    int KIND_FILTER[NUM_KINDS];
-    Filter KIND_FILTER_SETTINGS[NUM_KINDS];
+    int KIND_FILTER[NUM_KINDS][NUM_FILTER_SLOTS];
+    Filter KIND_FILTER_SETTINGS[NUM_KINDS][NUM_FILTER_SLOTS];
     
     bool SET_LIN_VOLUME = true;
     bool SET_SCHEDULER = true;
@@ -659,31 +660,34 @@ GMREAL __dsound_kind_getter(double index, double op) {
     return 0;
 }
 
-GMREAL __dsound_kindsetfilter(double dkind, double dfilter) {
+GMREAL __dsound_kindsetfilter(double dslot, double dkind, double dfilter) {
+    int slot = (int)dslot;
     int kind = (int)dkind;
     int filter = (int)dfilter;
     
-    if (filter >= 0 && filter < FILTER_COUNT)
-        KIND_FILTER[kind] = filter;
+    if (filter >= 0 && filter < NUM_FILTERS)
+        KIND_FILTER[kind][slot] = filter;
     else
-        KIND_FILTER[kind] = 0;
+        KIND_FILTER[kind][slot] = 0;
+    
+    //TODO: when the settings change, need to copy the new settings to all kind's instances
     
     return 0;
 }
 
-GMREAL __dsound_setfilter(double dindex, double dfilter) {
+GMREAL __dsound_setfilter(double dslot, double dindex, double dfilter) {
     if (dindex >= RESOURCE_COUNT) {
         int kind, iid;
         SoundInstance* inst;
         if (dsound_instance_from_iid((int)dindex, &kind, &iid, &inst)) {
-            inst->filter = (int)dfilter;
+            inst->filter[(int)dslot] = (int)dfilter;
         }
         
         return 0;
     }
     
     if (sound_resources[(int)dindex].exists) {    
-        sound_resources[(int)dindex].filter = (int)dfilter;
+        sound_resources[(int)dindex].filter[(int)dslot] = (int)dfilter;
     }
     
     return 0;
@@ -1340,10 +1344,13 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->playing = false;
     inst->looping = loop;
     inst->persistent = sound->persistent;
-    inst->filter = sound->filter;
     
-    memcpy(&inst->filter_settings, &sound->filter_settings, sizeof(Filter));
-    memcpy(&inst->filter_kind_settings, &KIND_FILTER_SETTINGS[inst->sound->kind], sizeof(Filter));
+    REPEAT(i, NUM_FILTER_SLOTS) {
+        inst->filter[i] = sound->filter[i];
+    }
+    
+    memcpy(&inst->filter_settings, &sound->filter_settings, sizeof(Filter) * NUM_FILTER_SLOTS);
+    memcpy(&inst->filter_kind_settings, &KIND_FILTER_SETTINGS[inst->sound->kind], sizeof(Filter) * NUM_FILTER_SLOTS);
     
     
     sound->inst_count++;
@@ -1413,8 +1420,10 @@ void dsound_inst_free(SoundInstance* inst) {
         inst->sound->inst_count--;
         inst->buffer->Stop();
         inst->buffer->Release();
-        filter_finalize(&inst->filter_settings);
-        filter_finalize(&inst->filter_kind_settings);
+        REPEAT(i, NUM_FILTER_SLOTS) {
+            filter_finalize(&inst->filter_settings[i]);
+            filter_finalize(&inst->filter_kind_settings[i]);
+        }
         inst->exists = false;
     }
 }
@@ -1604,7 +1613,7 @@ void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
 
 
 //filter internals
-FilterFunc FILTER_LIST[FILTER_COUNT] = {
+FilterFunc FILTER_LIST[NUM_FILTERS] = {
     &filter_pass,
     &filter_lowpass,
     &filter_highpass,
@@ -1772,15 +1781,22 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     
     //initialize filters
-        FilterFunc filter_kind = FILTER_LIST[KIND_FILTER[inst->sound->kind]];
-        FilterFunc filter_instance = FILTER_LIST[inst->filter];
+        FilterFunc filter_kind[NUM_FILTER_SLOTS];
+        Filter* filter_kind_settings[NUM_FILTER_SLOTS];
         
-        Filter* filter_kind_settings = &inst->filter_kind_settings;
-        Filter* filter_inst_settings = &inst->filter_settings;
+        FilterFunc filter_instance[NUM_FILTER_SLOTS];
+        Filter* filter_inst_settings[NUM_FILTER_SLOTS];
         
-        filter_initialize(filter_kind_settings);
-        filter_initialize(filter_inst_settings);
-    
+        REPEAT(i, NUM_FILTER_SLOTS) {
+            filter_kind[i] = FILTER_LIST[KIND_FILTER[inst->sound->kind][i]];
+            filter_kind_settings[i] = &inst->filter_kind_settings[i];
+            filter_initialize(filter_kind_settings[i]);
+            
+            filter_instance[i] = FILTER_LIST[inst->filter[i]];
+            filter_inst_settings[i] = &inst->filter_settings[i];
+            filter_initialize(filter_inst_settings[i]);
+        }        
+        
     
     //initialize looper    
         //write sentinel sample
@@ -1864,8 +1880,12 @@ void dsound_mixer_thread(SoundInstance* inst) {
             mix_right *= mix_normal; 
         }
         
-        filter_kind(filter_kind_settings, &mix_left, &mix_right);
-        filter_instance(filter_inst_settings, &mix_left, &mix_right);
+        REPEAT(i, NUM_FILTERS) {
+            filter_kind[i](filter_kind_settings[i], &mix_left, &mix_right);
+        }
+        REPEAT(i, NUM_FILTERS) {
+            filter_instance[i](filter_inst_settings[i], &mix_left, &mix_right);
+        }
         
         TertiaryBuffer[sample*2 + 0] = (int16_t)(32767 * mix_left);
         TertiaryBuffer[sample*2 + 1] = (int16_t)(32767 * mix_right);
