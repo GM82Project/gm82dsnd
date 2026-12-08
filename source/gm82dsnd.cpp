@@ -787,10 +787,6 @@ void dsound_thread_update() {
                 //upkeep instance fading
             }
             
-            /*if (SET_SCHEDULER) {
-                double pitch_final = inst->sound->pitch * inst->pitch;
-            }*/
-            
             dsound_mixer_thread(inst);
         }
     }
@@ -1539,6 +1535,10 @@ void dsound_set_position(SoundInstance* inst, int position) {
 #pragma region filters
 
 
+inline double saturate(double value) {
+    return max(-1.0,min(1.0,value));
+}
+
 //filter prototype
 typedef void (*FilterFunc)(Filter *, double *, double *);
 
@@ -1576,8 +1576,8 @@ void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
     settings->echo_pos = (settings->echo_pos+1)%settings->echo_length;
     
     int echo_prev = (settings->echo_pos+1)%settings->echo_length;
-    *signal_l += settings->echo_buffer[echo_prev*2 + 0];
-    *signal_r += settings->echo_buffer[echo_prev*2 + 1];
+    *signal_l = saturate(*signal_l + settings->echo_buffer[echo_prev*2 + 0]);
+    *signal_r = saturate(*signal_r + settings->echo_buffer[echo_prev*2 + 1]);
     
     settings->echo_buffer[settings->echo_pos*2 + 0] = *signal_l * settings->echo_feedback;
     settings->echo_buffer[settings->echo_pos*2 + 1] = *signal_r * settings->echo_feedback;    
@@ -1662,6 +1662,11 @@ inline void looper_backward(double* pc, bool* mixing) {
 
 void dsound_mixer_thread(SoundInstance* inst) {
     //mixes one active instance into its dsound buffer
+    
+    /**/
+    ULONGLONG now;
+    QueryPerformanceCounter((LARGE_INTEGER*)&now);
+    /**/
     
     //restores a lost buffer
         DWORD status;
@@ -1768,8 +1773,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
             data[length+1] = 0;
         }
         
-        loop_length = inst->loop_b - inst->loop_a;
-        
         if (stride >= 0) looper_function = &looper_forward;
         else             looper_function = &looper_backward;
         
@@ -1784,12 +1787,11 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 inst->loop_c == 0
             )
         );
-    
-    /*
-    ULONGLONG now;
-    QueryPerformanceCounter((LARGE_INTEGER*)&now);
-    */
-    
+
+
+// MIXER CORE ---------------------------------------------------------------//
+  
+  
     REPEAT(sample,samples) {
         mix_left = 0;
         mix_right = 0;
@@ -1798,8 +1800,15 @@ void dsound_mixer_thread(SoundInstance* inst) {
             int addr,addr_r;
             float frac;
             
-            addr = ((int)pc)*2;
-            addr_r = ((int)fmodwrap(pc + itd - inst->loop_a, loop_length) + inst->loop_a)*2;
+            addr = (
+                (int)pc
+            ) * 2;
+            addr_r = (
+                (int)(
+                    fmodwrap(pc + itd - LOOPER_A, LOOPER_LENGTH)
+                +   LOOPER_A
+                )
+            ) * 2;
             
             float old_left = data[addr + 0];
             float old_right = data[addr_r + 1];
@@ -1810,7 +1819,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 new_left = data[addr + 2];
                 new_right = data[addr_r + 3];
                 
-                frac = (float)fmod(pc,1);
+                frac = (float)fmod(pc, 1);
                 mix_left += lerp(old_left, new_left, frac);
                 mix_right += lerp(old_right, new_right, frac);
                 
@@ -1821,8 +1830,15 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 
                 looper_function(&pc, &mixer_enabled);
                 
-                addr = ((int)pc)*2;
-                addr_r = ((int)fmod(pc + itd - inst->loop_a, loop_length) + inst->loop_a)*2;
+                addr = (
+                    (int)pc
+                ) * 2;
+                addr_r = (
+                    (int)(
+                        fmodwrap(pc + itd - LOOPER_A, LOOPER_LENGTH)
+                    +   LOOPER_A
+                    )
+                ) * 2;
             }
             
             mix_left *= mix_normal;
@@ -1832,15 +1848,13 @@ void dsound_mixer_thread(SoundInstance* inst) {
         filter_kind(filter_kind_settings, &mix_left, &mix_right);
         filter_instance(filter_inst_settings, &mix_left, &mix_right);
         
-        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767.0 * mix_left);
-        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767.0 * mix_right);
+        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767 * mix_left);
+        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767 * mix_right);
     }
     
-    /*
-    ULONGLONG again;
-    QueryPerformanceCounter((LARGE_INTEGER*)&again);
-        timer = (double)(again-now);
-    */
+    
+// END CORE -----------------------------------------------------------------//
+    
     
     inst->play_cursor = pc;
     
@@ -1883,6 +1897,12 @@ void dsound_mixer_thread(SoundInstance* inst) {
             lock_chunk1, lock_size1,
             lock_chunk2, lock_size2
         ));
+    
+    /**/
+    ULONGLONG again;
+    QueryPerformanceCounter((LARGE_INTEGER*)&again);
+        timer = (double)(again-now);
+    /**/
 }
 
 
