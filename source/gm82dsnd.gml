@@ -598,6 +598,7 @@
 #define sound_get_instance_count
     //sound_get_instance_count(index)
     
+    var __snd;
     __snd=__dsound_name_parser(argument0,"sound_get_instance_count",false)
     if (__snd<0) exit
     return __dsound_insts(__snd)
@@ -796,7 +797,12 @@
     //options: filter-specific options
     //Sets a filter on a sound or instance. Any instances of a sound will have this filter applied to them.
     
-    //TODO
+    var __snd;
+    __snd=__dsound_name_parser(argument0,"sound_filter_set",false)
+    if (__snd<0) exit
+    
+    __dsound_setfilter(__snd,argument1)
+
 
 #define sound_effect_chorus
     __dsound_error_effects()

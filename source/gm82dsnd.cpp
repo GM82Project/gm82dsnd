@@ -671,6 +671,25 @@ GMREAL __dsound_kindsetfilter(double dkind, double dfilter) {
     return 0;
 }
 
+GMREAL __dsound_setfilter(double dindex, double dfilter) {
+    if (dindex >= RESOURCE_COUNT) {
+        int kind, iid;
+        SoundInstance* inst;
+        if (dsound_instance_from_iid((int)dindex, &kind, &iid, &inst)) {
+            inst->filter = (int)dfilter;
+        }
+        
+        return 0;
+    }
+    
+    if (sound_resources[(int)dindex].exists) {    
+        sound_resources[(int)dindex].filter = (int)dfilter;
+    }
+    
+    return 0;
+}
+
+
 #pragma endregion
 //---------------------------------------------------------------------------//
 #pragma region internals
