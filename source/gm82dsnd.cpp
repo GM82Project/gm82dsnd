@@ -88,11 +88,11 @@ bool int_vibe_check(const wchar_t* file, int line, HRESULT hr) {
 #define WIDE1(x) WIDE2(x)
 #define vibe_check(a) int_vibe_check(WIDE1(__FILE__),__LINE__,a)
 
-void debug_message(const wchar_t* msg) {    
+void debug_message(const wchar_t* msg) {
     MessageBoxW(0, msg, L"Debug message", 0);
 }
 
-void debug_message(const wchar_t* msg, int value) {    
+void debug_message(const wchar_t* msg, int value) {
     wchar_t buf[1024];
     _snwprintf_s(buf, 1024, msg, value);
     MessageBoxW(0, buf, L"Debug message", 0);
@@ -119,14 +119,14 @@ double floorpo2(double val) {
 
 
 //constants
-    #define THREAD_MS           15
-    #define RESOURCE_COUNT      100000
-    #define INSTANCE_COUNT      100
-    #define NUM_KINDS           8
-    #define MAX_PITCH           1000.0
-    #define ITD_OFFSET          0.00066
-    #define NUM_FILTERS         4
-    #define NUM_FILTER_SLOTS    4
+    #define THREAD_MS               15
+    #define RESOURCE_COUNT          100000
+    #define INSTANCE_COUNT          100
+    #define NUM_KINDS               8
+    #define MAX_PITCH               1000.0
+    #define ITD_OFFSET              0.00066
+    #define NUM_FILTERS             4
+    #define NUM_FILTER_SLOTS        4
 
 
 //directsound
@@ -244,10 +244,11 @@ double floorpo2(double val) {
         int fade_count;
         bool exists = false;
         bool playing;
-        bool looping;        
-        bool fading;        
+        bool looping;
+        bool fading;
         bool persistent;
         bool scheduled;
+        bool dying;
         int filter[NUM_FILTER_SLOTS];
         Filter filter_settings[NUM_FILTER_SLOTS];
         Filter filter_kind_settings[NUM_FILTER_SLOTS];
@@ -436,8 +437,8 @@ GMREAL __dsound_init() {
     return 0;
 }
 
-GMREAL __dsound_update(double frame_ms) {    
-    dsound_frame_update((int)frame_ms);    
+GMREAL __dsound_update(double frame_ms) {
+    dsound_frame_update((int)frame_ms);
     return 0;
 }
 
@@ -549,7 +550,16 @@ GMREAL __dsound_getter(double index, double op) {
 }
 
 GMREAL __dsound_insts(double index) {
-    if (index < 0 || index >= RESOURCE_COUNT) return 0;
+    if (index < 0) return 0;
+    
+    if (index >= RESOURCE_COUNT) {
+        int kind, index;
+        SoundInstance* inst;
+        if (dsound_instance_from_iid((int)index, &kind, &index, &inst)) {
+            return (inst->playing && !inst->dying);
+        }
+    }
+    
     return (double)sound_resources[(int)index].inst_count;
 }
 
@@ -618,7 +628,7 @@ GMREAL __dsound_loopsetter(double index, double loopa, double loopb, double loop
         return 0;
     }
     
-    if (sound_resources[(int)index].exists) {    
+    if (sound_resources[(int)index].exists) {
         sound_resources[(int)index].loop_a = (int)loopa;
         sound_resources[(int)index].loop_b = ((int)loopb)-1;
         sound_resources[(int)index].loop_c = (int)loopc;
@@ -686,7 +696,7 @@ GMREAL __dsound_setfilter(double dslot, double dindex, double dfilter) {
         return 0;
     }
     
-    if (sound_resources[(int)dindex].exists) {    
+    if (sound_resources[(int)dindex].exists) {
         sound_resources[(int)dindex].filter[(int)dslot] = (int)dfilter;
     }
     
@@ -825,7 +835,7 @@ void dsound_frame_update(int frame_ms) {
     
     REPEAT(kind, NUM_KINDS) REPEAT(i, INSTANCE_COUNT) {
         inst = &sound_instances[kind][i];
-        if (inst->exists) {            
+        if (inst->exists) {
             inst->age++;
             if (SET_SCHEDULER) {
                 //update buffer properties
@@ -840,8 +850,8 @@ void dsound_frame_update(int frame_ms) {
                 if (inst->scheduled) {
                     inst->scheduled = false;
                     dsound_inst_start(inst);
-                }                
-            }            
+                }
+            }
         }
     }
 }
@@ -900,7 +910,7 @@ int dsound_sound_from_instance(int unknown_id) {
     //is sound
     if (unknown_id < 0) return ERROR_NON_EXIST;
     if (!sound_resources[unknown_id].exists) return ERROR_NON_EXIST;
-    return unknown_id;    
+    return unknown_id;
 }
 
 bool dsound_instance_from_iid(
@@ -970,7 +980,7 @@ void dsound_load_builtin(int index) {
         
         fseek(file, 0, SEEK_END);
         int size = ftell(file);
-        fseek(file, 0, SEEK_SET);        
+        fseek(file, 0, SEEK_SET);
         auto buffer = (uint8_t*)malloc(size);
         fread(buffer, size, 1, file);
         fclose(file);
@@ -979,7 +989,7 @@ void dsound_load_builtin(int index) {
         
         //apply volume and pan from the sound resource
         sound_resources[index].volume =
-            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;        
+            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;
         sound_resources[index].pan = sound->pan;
         
         free(buffer);
@@ -995,7 +1005,7 @@ void dsound_load_builtin(int index) {
         
         //apply volume and pan from the sound resource
         sound_resources[index].volume =
-            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;        
+            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;
         sound_resources[index].pan = sound->pan;
         
         //we should also destroy it to save memory
@@ -1012,7 +1022,7 @@ int dsound_add_file(char* fname, int kind) {
     
     fseek(file, 0, SEEK_END);
     int size = ftell(file);
-    fseek(file, 0, SEEK_SET);        
+    fseek(file, 0, SEEK_SET);
     auto buffer = (uint8_t*)malloc(size);
     fread(buffer, size, 1, file);
     fclose(file);
@@ -1066,14 +1076,14 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         data_length = format->FormatLength;
         
         //navigate wav blocks until we get to the real data block
-            do {        
+            do {
                 data += data_length + 8;
                 data_length = *(uint32_t*)data;
             } while (
                 memcmp("data", data - 4, 4) != 0
              && data - buffer < length - 16
             );
-            data += 4;            
+            data += 4;
     
         samplerate = format->SampleRate;
         channels = format->Channels;
@@ -1111,7 +1121,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
             }
         } else {
             return ERROR_FAIL_LOAD;
-        }        
+        }
     } else if (memcmp("Ogg",buffer,3)==0) {
         //read ogg
         mode = 1;
@@ -1157,7 +1167,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
             nullptr, nullptr
         ) > 0) {
             return ERROR_FAIL_LOAD;
-        }     
+        }
         
         samplerate = info.hz;
         channels = info.channels;
@@ -1190,7 +1200,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
         //so we load it without instruments for quicker rendering
         xmp_set_player(XMP_CONTEXT, XMP_PLAYER_SMPCTL, XMP_SMPCTL_SKIP);
         
-        if (xmp_load_module_from_memory(    
+        if (xmp_load_module_from_memory(
             XMP_CONTEXT,
             (const void*)buffer, (LONG)length
         ) != 0) {
@@ -1256,7 +1266,7 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
     /** /
         debug_message(L"sample rate %i",samplerate);
         debug_message(L"channels %i",channels);
-        debug_message(L"bits %i",bits);        
+        debug_message(L"bits %i",bits);
         debug_message(L"data length %i",data_length);
     /**/
     
@@ -1339,7 +1349,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->fade_length = 1;
     inst->fade_count = 1;
     inst->age = 0;
-    inst->dying = 0;
+    inst->dying = false;
     inst->exists = true;
     inst->playing = false;
     inst->looping = loop;
@@ -1425,6 +1435,7 @@ void dsound_inst_free(SoundInstance* inst) {
             filter_finalize(&inst->filter_kind_settings[i]);
         }
         inst->exists = false;
+        inst->dying = false;
     }
 }
 
@@ -1608,7 +1619,7 @@ void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
     *signal_r = saturate(*signal_r + settings->echo_buffer[echo_prev*2 + 1]);
     
     settings->echo_buffer[settings->echo_pos*2 + 0] = *signal_l * settings->echo_feedback;
-    settings->echo_buffer[settings->echo_pos*2 + 1] = *signal_r * settings->echo_feedback;    
+    settings->echo_buffer[settings->echo_pos*2 + 1] = *signal_r * settings->echo_feedback;
 }
 
 
@@ -1726,7 +1737,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
         }
         
         //make sure we don't write too much data
-        int samples = min(BUFFERSAFE, play_head + BUFFERSAFE - write_head);        
+        int samples = min(BUFFERSAFE, play_head + BUFFERSAFE - write_head);
     
         //make sure we also aren't running too fast
         if (samples <= 0) {
@@ -1763,7 +1774,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
     //initialize mixer
         data = inst->sound->buffer;
         length = inst->sound->length;
-        pc = inst->play_cursor;        
+        pc = inst->play_cursor;
 
         if (SET_MASTERING) pitch_final = KIND_PITCH[inst->sound->kind] * inst->sound->pitch * inst->pitch;
         else               pitch_final = inst->pitch;
@@ -1795,10 +1806,10 @@ void dsound_mixer_thread(SoundInstance* inst) {
             filter_instance[i] = FILTER_LIST[inst->filter[i]];
             filter_inst_settings[i] = &inst->filter_settings[i];
             filter_initialize(filter_inst_settings[i]);
-        }        
+        }
         
     
-    //initialize looper    
+    //initialize looper
         //write sentinel sample
         if (inst->looping) {
             data[length] = data[0];
@@ -1831,7 +1842,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
         mix_left = 0;
         mix_right = 0;
         
-        if (mixer_enabled) {            
+        if (mixer_enabled) {
             int addr,addr_r;
             float frac;
             
@@ -1850,7 +1861,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
             
             float new_left, new_right;
             
-            REPEAT(count) {                
+            REPEAT(count) {
                 new_left = data[addr + 2];
                 new_right = data[addr_r + 3];
                 
@@ -1898,8 +1909,8 @@ void dsound_mixer_thread(SoundInstance* inst) {
     inst->play_cursor = pc;
     
     if (pc >= inst->sound->length - 1 || pc < 0) {
-        inst->playing = false;
-        //todo: mark it as "done" and wait for the play cursor to hit the write area to stop the buffer
+        //done writing buffer data; kill instance
+        inst->dying = true;
     }
     
     
