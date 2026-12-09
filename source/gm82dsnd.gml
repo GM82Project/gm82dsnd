@@ -591,16 +591,24 @@
 
 #define sound_isplaying
     ///sound_isplaying(index)
+    //index: sound or instance index
+    //When called on a sound index, returns if there is at least one active instance.
+    //When called on an instance, returns 1 if the instance is playing, -1 if it's ending, and 0 if done/doesn't exist.
+    //Instances can still be heard if they have an echo effect set on them, so if the main audio data is done but an effect is extending playtime, that's when -1 will be returned.
     
-    return __dsound_insts(__dsound_name_parser(argument0,"sound_isplaying",true))
+    if (argument0>=100000) return __dsound_insts(argument0)
+    
+    return min(1,__dsound_insts(__dsound_name_parser(argument0,"sound_isplaying",true)))
 
 
 #define sound_get_instance_count
     //sound_get_instance_count(index)
+    //index: sound index
+    //Returns the number of instances of a sound.
     
     var __snd;
     __snd=__dsound_name_parser(argument0,"sound_get_instance_count",false)
-    if (__snd<0) exit
+    if (__snd<0) return noone
     return __dsound_insts(__snd)
 
 

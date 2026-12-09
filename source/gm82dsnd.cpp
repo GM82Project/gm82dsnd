@@ -127,6 +127,7 @@ double floorpo2(double val) {
     #define ITD_OFFSET              0.00066
     #define NUM_FILTERS             4
     #define NUM_FILTER_SLOTS        4
+    #define MIXER_BUFFER_LENGTH     50.0
 
 
 //directsound
@@ -239,7 +240,7 @@ double floorpo2(double val) {
         float pitch;
         float fade_from;
         float fade_to;
-        float dying;
+        float dying_ms;
         int fade_length;
         int fade_count;
         bool exists = false;
@@ -553,10 +554,11 @@ GMREAL __dsound_insts(double index) {
     if (index < 0) return 0;
     
     if (index >= RESOURCE_COUNT) {
-        int kind, index;
+        int kind, iid;
         SoundInstance* inst;
-        if (dsound_instance_from_iid((int)index, &kind, &index, &inst)) {
-            return (inst->playing && !inst->dying);
+        if (dsound_instance_from_iid((int)index, &kind, &iid, &inst)) {
+            if (inst->dying) return -1;
+            return (inst->playing);
         }
     }
     
@@ -756,7 +758,7 @@ void dsound_init() {
         vibe_check(PrimaryBuffer->Play(0, 0, DSBPLAY_LOOPING));
         
         //create tertiary copy buffer
-        BUFFERSAFE = (int)(SYSTEM_SAMPLE_RATE * (50.0 / 1000.0));
+        BUFFERSAFE = (int)(SYSTEM_SAMPLE_RATE * (MIXER_BUFFER_LENGTH / 1000.0));
         BUFFERLENGTH = SYSTEM_SAMPLE_RATE;
         
         TertiaryBuffer = (int16_t*)malloc(sizeof(int16_t) * BUFFERLENGTH * 2);
@@ -807,15 +809,24 @@ void dsound_thread_update() {
     
     REPEAT(kind, NUM_KINDS) REPEAT(i, INSTANCE_COUNT) {
         inst = &sound_instances[kind][i];
-        //TODO: this is a good place to perform dead instance buffer cleanup
-        /*if (inst->dying) {
-            //etc
-            if (the play cursor is beyond the write cursor) {
-                dsound_inst_free(inst);
-            }
-        }
-        }*/
         if (inst->exists) {
+            if (inst->dying) {
+                //leeway for filters with trailing data
+                float leeway = 0;
+                REPEAT(i,NUM_FILTER_SLOTS) {
+                    switch (inst->filter[i]) {
+                        //TODO: use a filter enum
+                        case 3: leeway += 100;
+                    }
+                }
+                
+                //increase buffer deathtime until it's sure to be done playing
+                if (inst->dying_ms > MIXER_BUFFER_LENGTH + leeway) {
+                    dsound_inst_free(inst);
+                    continue;
+                }
+                inst->dying_ms += THREAD_MS;
+            }
             if (inst->fading) {
                 //upkeep instance fading
             }
@@ -1350,6 +1361,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->fade_count = 1;
     inst->age = 0;
     inst->dying = false;
+    inst->dying_ms = 0;
     inst->exists = true;
     inst->playing = false;
     inst->looping = loop;
@@ -1436,6 +1448,7 @@ void dsound_inst_free(SoundInstance* inst) {
         }
         inst->exists = false;
         inst->dying = false;
+        inst->dying_ms = 0;
     }
 }
 
@@ -1788,7 +1801,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
         
         itd = pan_final * ITD_OFFSET * inst->sound->frequency;
         
-        mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc<length-1);
+        mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc < length-1 && pc >= 0);
     
     
     //initialize filters
@@ -1908,7 +1921,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     inst->play_cursor = pc;
     
-    if (pc >= inst->sound->length - 1 || pc < 0) {
+    if (pc >= LOOPER_BUFLENGTH || pc < 0) {
         //done writing buffer data; kill instance
         inst->dying = true;
     }
