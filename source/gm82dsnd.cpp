@@ -51,11 +51,6 @@
 #define GMREAL extern "C" __declspec(dllexport) double __cdecl
 #define GMSTR extern "C" __declspec(dllexport) char* __cdecl
 
-#define ERROR_GENERIC     (-1)
-#define ERROR_NON_EXIST   (-2)
-#define ERROR_FAIL_LOAD   (-3)
-#define ERROR_NO_SPACE    (-4)
-
 #define EXPAND(x) x
 #define GET_MACRO(_1, _2, NAME, ...) NAME
 
@@ -184,6 +179,13 @@ double floorpo2(double val) {
     runner_function(void,YY_sound_free,0x00514154,int);
 
 
+//error values
+    #define ERROR_GENERIC       (-1)
+    #define ERROR_NON_EXIST     (-2)
+    #define ERROR_FAIL_LOAD     (-3)
+    #define ERROR_NO_SPACE      (-4)
+
+
 //objects
     struct Filter {
         double lowpass_l = 0.0;
@@ -265,6 +267,13 @@ double floorpo2(double val) {
     int BUFFERLENGTH;
     int BUFFERSAFE;
     bool MIXER_ACTIVE;
+
+
+//filters
+    #define FILTER_PASS         (0)
+    #define FILTER_LOWPASS      (1)
+    #define FILTER_HIGHPASS     (2)
+    #define FILTER_ECHO         (3)
 
 
 //global variables
@@ -822,8 +831,7 @@ void dsound_thread_update() {
                 float leeway = 0;
                 REPEAT(i,NUM_FILTER_SLOTS) {
                     switch (inst->filter[i]) {
-                        //TODO: use a filter enum
-                        case 3: leeway += 100;
+                        case FILTER_ECHO: leeway += 100;
                     }
                 }
                 
@@ -1648,7 +1656,7 @@ void filter_highpass(Filter* settings, double* signal_l, double* signal_r) {
 
 
 //simple onetap delay echo
-//TODO: echo needs buffer resize support (po2 allocation)
+//TODO: echo needs buffer resize support
 void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
     settings->echo_pos = (settings->echo_pos+1)%settings->echo_length;
     
@@ -1661,13 +1669,13 @@ void filter_echo(Filter* settings, double* signal_l, double* signal_r) {
 }
 
 
-//filter internals
 FilterFunc FILTER_LIST[NUM_FILTERS] = {
     &filter_pass,
     &filter_lowpass,
     &filter_highpass,
     &filter_echo,
 };
+
 
 void filter_initialize(Filter* filter) {
     if (filter->echo_length != filter->echo_allocated_length) {

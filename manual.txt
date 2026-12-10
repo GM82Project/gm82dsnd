@@ -641,6 +641,10 @@
     Sets a filter on a sound or instance. Any instances of a sound will have
     this filter applied to them.
 
+- sound_filter_clear(index)
+    index: sound or instance
+    Clears all filter slots from a sound or instance.
+    
 
  -> There are four slots 0 through 3 usable for filters, both on kinds and on
     individual instances. All four kind filters are applied first, then all
