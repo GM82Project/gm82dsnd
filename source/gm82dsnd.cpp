@@ -179,11 +179,13 @@ double floorpo2(double val) {
     runner_function(void,YY_sound_free,0x00514154,int);
 
 
-//error values
+//error handling
     #define ERROR_GENERIC       (-1)
     #define ERROR_NON_EXIST     (-2)
     #define ERROR_FAIL_LOAD     (-3)
     #define ERROR_NO_SPACE      (-4)
+    
+    HRESULT RESULT;
 
 
 //objects
@@ -252,6 +254,8 @@ double floorpo2(double val) {
         bool persistent;
         bool scheduled;
         bool dying;
+        bool busy;
+        bool stop_being_busy;
         int filter[NUM_FILTER_SLOTS];
         Filter filter_settings[NUM_FILTER_SLOTS];
         Filter filter_kind_settings[NUM_FILTER_SLOTS];
@@ -406,7 +410,6 @@ int system_get_primary_samplerate() {
     //returns the sample rate of the default audio device,
     //or a reasonable default if not possible
     
-    HRESULT hr;
     IMMDevice * pDevice = nullptr;
     IMMDeviceEnumerator * pEnumerator = nullptr;
     IPropertyStore* store = nullptr;
@@ -415,21 +418,21 @@ int system_get_primary_samplerate() {
 
     CoInitialize(nullptr);
 
-    hr = CoCreateInstance(
+    CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr,
         CLSCTX_ALL,
         __uuidof(IMMDeviceEnumerator), (LPVOID *)&pEnumerator
     );
 
-    hr = pEnumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &pDevice);
+    pEnumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &pDevice);
 
-    hr = pDevice->OpenPropertyStore(STGM_READ, &store);
-    if (FAILED(hr)) {
+    RESULT = pDevice->OpenPropertyStore(STGM_READ, &store);
+    if (FAILED(RESULT)) {
         return 48000;
     }
 
-    hr = store->GetValue(PKEY_AudioEngine_DeviceFormat, &prop);
-    if (FAILED(hr)) {
+    RESULT = store->GetValue(PKEY_AudioEngine_DeviceFormat, &prop);
+    if (FAILED(RESULT)) {
         return 48000;
     }
 
@@ -568,8 +571,9 @@ GMREAL __dsound_insts(double index) {
         SoundInstance* inst;
         if (dsound_instance_from_iid((int)index, &kind, &iid, &inst)) {
             if (inst->dying) return -1;
-            return (inst->playing);
+            if (inst->playing) return 1;            
         }
+        return 0;
     }
     
     return (double)sound_resources[(int)index].inst_count;
@@ -826,6 +830,8 @@ void dsound_thread_update() {
     REPEAT(kind, NUM_KINDS) REPEAT(i, INSTANCE_COUNT) {
         inst = &sound_instances[kind][i];
         if (inst->exists) {
+            inst->busy = true;
+            
             if (inst->dying) {
                 //leeway for filters with trailing data
                 float leeway = 0;
@@ -837,6 +843,7 @@ void dsound_thread_update() {
                 
                 //increase buffer deathtime until it's sure to be done playing
                 if (inst->dying_ms > MIXER_BUFFER_LENGTH + leeway) {
+                    inst->busy = false;
                     dsound_inst_free(inst);
                     continue;
                 }
@@ -846,7 +853,9 @@ void dsound_thread_update() {
                 //upkeep instance fading
             }
             
-            dsound_mixer_thread(inst);
+            if (inst->exists) dsound_mixer_thread(inst);
+            
+            inst->busy = false;
         }
     }
     
@@ -1322,6 +1331,15 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
 //---------------------------------------------------------------------------//
 #pragma region instance control
 
+inline void internal_instance_wait(SoundInstance* inst) {
+    if (inst->busy) {
+        inst->stop_being_busy = true;
+        while (inst->busy) {
+            Sleep(1);
+        }
+        inst->stop_being_busy = false;
+    }
+}
 
 int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     SoundResource* sound = &sound_resources[index];
@@ -1375,10 +1393,12 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->fade_length = 1;
     inst->fade_count = 1;
     inst->age = 0;
-    inst->dying = false;
-    inst->dying_ms = 0;
     inst->exists = true;
     inst->playing = false;
+    inst->busy = false;
+    inst->dying = false;
+    inst->stop_being_busy = false;
+    inst->dying_ms = 0;
     inst->looping = loop;
     inst->persistent = sound->persistent;
     
@@ -1426,15 +1446,16 @@ void dsound_stop(int index) {
 
 void dsound_inst_start(SoundInstance* inst) {
     if (!inst->playing) {
-        inst->playing = true;
-        vibe_check(
-            inst->buffer->Play(0, 0, DSBPLAY_LOOPING)
-        );
-        dsound_mixer_thread(inst);
+        internal_instance_wait(inst);
+        RESULT = inst->buffer->Play(0, 0, DSBPLAY_LOOPING);
+        
+        if (SUCCEEDED(RESULT))
+            inst->playing = true;
     }
 }
 
 void dsound_inst_pause(SoundInstance* inst) {
+    internal_instance_wait(inst);
     vibe_check(inst->buffer->Stop());
     inst->playing = false;
 }
@@ -1454,14 +1475,16 @@ void dsound_inst_free(SoundInstance* inst) {
     //frees an instance by reference
     
     if (inst->exists) {
+        internal_instance_wait(inst);
+        inst->exists = false;
         inst->sound->inst_count--;
         inst->buffer->Stop();
+        //TODO: do we need to release the buffers?
         inst->buffer->Release();
         REPEAT(i, NUM_FILTER_SLOTS) {
             filter_finalize(&inst->filter_settings[i]);
             filter_finalize(&inst->filter_kind_settings[i]);
         }
-        inst->exists = false;
         inst->dying = false;
         inst->dying_ms = 0;
     }
@@ -1748,7 +1771,7 @@ inline void looper_backward(double* pc, bool* mixing) {
 void dsound_mixer_thread(SoundInstance* inst) {
     //mixes one active instance into its dsound buffer
     
-    /**/
+    /** /
     ULONGLONG now;
     QueryPerformanceCounter((LARGE_INTEGER*)&now);
     /**/
@@ -1763,7 +1786,9 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     //get tape position, calculate size to write
         DWORD play_head_bytes, write_head_bytes;
-        vibe_check(inst->buffer->GetCurrentPosition(&play_head_bytes, &write_head_bytes));
+        
+        RESULT = inst->buffer->GetCurrentPosition(&play_head_bytes, &write_head_bytes);
+        if (FAILED(RESULT)) return;
         
         int play_head = play_head_bytes / 4;
         int write_head;
@@ -1789,6 +1814,9 @@ void dsound_mixer_thread(SoundInstance* inst) {
         if (samples <= 0) {
             return;
         }
+    
+    
+    if (inst->stop_being_busy) return;
     
     
 // START MIXER --------------------------------------------------------------//
@@ -1837,6 +1865,9 @@ void dsound_mixer_thread(SoundInstance* inst) {
         mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc < length-1 && pc >= 0);
     
     
+    if (inst->stop_being_busy) return;
+    
+    
     //initialize filters
         FilterFunc filter_kind[NUM_FILTER_SLOTS];
         Filter* filter_kind_settings[NUM_FILTER_SLOTS];
@@ -1879,10 +1910,12 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 inst->loop_c == 0
             )
         );
+    
+    
+    if (inst->stop_being_busy) return;
 
 
 // MIXER CORE ---------------------------------------------------------------//
-  
   
     REPEAT(sample,samples) {
         mix_left = 0;
@@ -1963,19 +1996,24 @@ void dsound_mixer_thread(SoundInstance* inst) {
 // END MIXER ----------------------------------------------------------------//
     
     
+    if (inst->stop_being_busy) return;
+    
+    
     //acquire secondary buffer
         void* lock_chunk1;
         DWORD lock_size1;
         void* lock_chunk2;
         DWORD lock_size2;
         
-        vibe_check(inst->buffer->Lock(
+        RESULT = inst->buffer->Lock(
             inst->write_cursor*4, //in bytes
             samples*4, //in bytes
             &lock_chunk1, &lock_size1,
             &lock_chunk2, &lock_size2,
             0
-        ));
+        );
+        
+        if (FAILED(RESULT)) return;
         
         inst->write_cursor = (inst->write_cursor + samples) % BUFFERLENGTH;
     
@@ -1989,12 +2027,12 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     
     //relinquish secondary buffer
-        vibe_check(inst->buffer->Unlock(
+        inst->buffer->Unlock(
             lock_chunk1, lock_size1,
             lock_chunk2, lock_size2
-        ));
+        );
     
-    /**/
+    /** /
     ULONGLONG again;
     QueryPerformanceCounter((LARGE_INTEGER*)&again);
         timer = (double)(again-now);
