@@ -823,6 +823,13 @@
     __dsound_setfilter(argument1,__snd,argument2)
 
 
+#define sound_filter_clear
+    ///sound_filter_clear(index)
+    //index: sound or instance
+    //Clears all filter slots from a sound or instance.
+    __dsound_clearfilter(argument0)
+
+
 #define sound_effect_chorus
     __dsound_error_effects()
 #define sound_effect_compressor

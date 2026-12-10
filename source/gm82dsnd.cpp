@@ -343,6 +343,7 @@ double floorpo2(double val) {
 //filters
     void filter_initialize(Filter*);
     void filter_finalize(Filter*);
+    void dsound_filter_clear(int);
 
 
 #pragma endregion
@@ -701,6 +702,12 @@ GMREAL __dsound_setfilter(double dslot, double dindex, double dfilter) {
     if (sound_resources[(int)dindex].exists) {
         sound_resources[(int)dindex].filter[(int)dslot] = (int)dfilter;
     }
+    
+    return 0;
+}
+
+GMREAL __dsound_clearfilter(double dindex) {
+    dsound_filter_clear((int)dindex);
     
     return 0;
 }
@@ -1499,6 +1506,24 @@ void dsound_stop_all() {
     
     REPEAT(i, INSTANCE_COUNT) REPEAT(kind, NUM_KINDS) {
         dsound_inst_free(&sound_instances[kind][i]);
+    }
+}
+
+void dsound_filter_clear(int index) {
+    if (index < 0) return;
+    if (index >= RESOURCE_COUNT) {
+        int kind, iid;
+        SoundInstance* inst;
+        if (dsound_instance_from_iid(index, &kind, &iid, &inst)) {
+            REPEAT(i, NUM_FILTER_SLOTS) {
+                inst->filter[i] = 0;
+            }
+        }
+        return;
+    }
+    
+    REPEAT(i, NUM_FILTER_SLOTS) {
+        sound_resources[index].filter[i] = 0;
     }
 }
 

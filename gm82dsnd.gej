@@ -3,7 +3,7 @@
 	"folder": "gm82",
 	"version": "0.1",
 	"author": "renex",
-	"date": "08/12/2026",
+	"date": "10/12/2026",
 	"license": "Free to use, also for commercial games.",
 	"description": "A modern audio engine for Game Maker 8.2.",
 	"helpfile": "",
@@ -20,6 +20,33 @@
 			"init": "__gm82dsound_gml_init",
 			"final": "",
 			"functions": [
+				{
+					"name": "action_end_sound",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": null,
+					"returntype": 2
+				},
+				{
+					"name": "action_if_sound",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": null,
+					"returntype": 2
+				},
+				{
+					"name": "action_sound",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": null,
+					"returntype": 2
+				},
 				{
 					"name": "sound_3d_set_sound_cone",
 					"extname": "",
@@ -261,6 +288,17 @@
 					"argtypes": [
 						2,
 						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "sound_filter_clear",
+					"extname": "",
+					"calltype": 2,
+					"helpline": "sound_filter_clear(index)",
+					"hidden": false,
+					"argtypes": [
 						2
 					],
 					"returntype": 2
@@ -914,33 +952,6 @@
 					"hidden": true,
 					"argtypes": null,
 					"returntype": 2
-				},
-				{
-					"name": "action_sound",
-					"extname": "",
-					"calltype": 2,
-					"helpline": "",
-					"hidden": true,
-					"argtypes": null,
-					"returntype": 2
-				},
-				{
-					"name": "action_if_sound",
-					"extname": "",
-					"calltype": 2,
-					"helpline": "",
-					"hidden": true,
-					"argtypes": null,
-					"returntype": 2
-				},
-				{
-					"name": "action_end_sound",
-					"extname": "",
-					"calltype": 2,
-					"helpline": "",
-					"hidden": true,
-					"argtypes": null,
-					"returntype": 2
 				}
 			],
 			"constants": [
@@ -1134,6 +1145,15 @@
 			"final": "",
 			"functions": [
 				{
+					"name": "gettime",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": false,
+					"argtypes": [],
+					"returntype": 2
+				},
+				{
 					"name": "__dsound_add_file",
 					"extname": "",
 					"calltype": 12,
@@ -1154,6 +1174,17 @@
 					"argtypes": [
 						2,
 						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
+					"name": "__dsound_clearfilter",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": false,
+					"argtypes": [
 						2
 					],
 					"returntype": 2
@@ -1311,6 +1342,19 @@
 					"returntype": 2
 				},
 				{
+					"name": "__dsound_setfilter",
+					"extname": "",
+					"calltype": 12,
+					"helpline": "",
+					"hidden": true,
+					"argtypes": [
+						2,
+						2,
+						2
+					],
+					"returntype": 2
+				},
+				{
 					"name": "__dsound_setpause",
 					"extname": "",
 					"calltype": 12,
@@ -1406,28 +1450,6 @@
 					"helpline": "",
 					"hidden": true,
 					"argtypes": [
-						2
-					],
-					"returntype": 2
-				},
-				{
-					"name": "gettime",
-					"extname": "",
-					"calltype": 12,
-					"helpline": "",
-					"hidden": false,
-					"argtypes": [],
-					"returntype": 2
-				},
-				{
-					"name": "__dsound_setfilter",
-					"extname": "",
-					"calltype": 12,
-					"helpline": "",
-					"hidden": true,
-					"argtypes": [
-						2,
-						2,
 						2
 					],
 					"returntype": 2
