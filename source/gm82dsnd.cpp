@@ -245,6 +245,8 @@ double floorpo2(double val) {
         float fade_from;
         float fade_to;
         float dying_ms;
+        float sample_left;
+        float sample_right;
         int fade_length;
         int fade_count;
         bool exists = false;
@@ -301,13 +303,14 @@ double floorpo2(double val) {
     int KIND_FILTER[NUM_KINDS][NUM_FILTER_SLOTS];
     Filter KIND_FILTER_SETTINGS[NUM_KINDS][NUM_FILTER_SLOTS];
     
-    bool SET_LIN_VOLUME = true;
-    bool SET_SCHEDULER = true;
-    bool SET_REUSE_SNDIDS = true;
-    bool SET_PERSISTENCE = true;
-    bool SET_MASTERING = true;
-    bool SET_LAYERING = false;
-    bool SET_MEASURE_MIXER = false;
+    bool  SET_LIN_VOLUME = true;
+    bool  SET_SCHEDULER = true;
+    bool  SET_REUSE_SNDIDS = true;
+    bool  SET_PERSISTENCE = true;
+    bool  SET_MASTERING = true;
+    bool  SET_LAYERING = false;
+    bool  SET_MEASURE_MIXER = false;
+    float SET_POP_FILTER = 0.05f;
 
 
 #pragma endregion
@@ -627,6 +630,7 @@ GMREAL __dsound_settings(double setting, double value) {
         case 3: SET_PERSISTENCE = (value>0.5); break;
         case 4: SET_MASTERING = (value>0.5); break;
         case 5: SET_LAYERING = (value>0.5); break;
+        case 6: SET_POP_FILTER = max(0,min(0.3,value));
         case 99: SET_MEASURE_MIXER = (value>0.5); break;
         case 98: return MIXER_TIMER;
     }    
@@ -1417,6 +1421,8 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->dying = false;
     inst->stop_being_busy = false;
     inst->dying_ms = 0;
+    inst->sample_left = 0;
+    inst->sample_right = 0;
     inst->looping = loop;
     inst->persistent = sound->persistent;
     
@@ -1834,9 +1840,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     
 // START MIXER --------------------------------------------------------------//
-    //TODO: itd causes clicks when changing the pan quickly
-    //need to store the last mixed sample in the instance, and lerp from that
-    //i think whenever pan changes, i add a small lerp factor that decays over 50 or so samples
+
 
     //mixer
     double mix_left;
@@ -1991,8 +1995,11 @@ void dsound_mixer_thread(SoundInstance* inst) {
             filter_instance[i](filter_inst_settings[i], &mix_left, &mix_right);
         }
         
-        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767 * mix_left);
-        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767 * mix_right);
+        inst->sample_left  = lerp(mix_left, inst->sample_left, SET_POP_FILTER);
+        inst->sample_right = lerp(mix_right, inst->sample_right, SET_POP_FILTER);
+        
+        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767 * inst->sample_left);
+        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767 * inst->sample_right);
     }
     
     

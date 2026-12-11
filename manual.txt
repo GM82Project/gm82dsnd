@@ -171,6 +171,25 @@
       Allows background and multimedia kinds to play multiple tracks
       simultaneously.
 
+  - dsound_pop_filter (6)
+      Changes the strength of the pop filter used to mix all audio, from 0
+      to 0.3 (30%). High values make the sound blurry, and very low values
+      introduce pops and clicks when filters, volume or pan changes.
+      Default 0.05 (5%).
+
+
+ -> Debug features:  
+
+  - (99)
+      Enables or disables the mixer benchmark code. Used internally to measure
+      how much time the extension is spending mixing audio in the thread.
+
+  - (98)
+      Returns the mixer timer, in microseconds. If the mixer spends more than
+      50ms mixing, audio glitches and crackling may occur due to DirectSound
+      not being fed enough sound data in time. If you suspect this may be
+      occurring in your game, this will tell you if the mixer is struggling.
+
 
 -------------------------------------------------------------------------------
 
@@ -659,6 +678,13 @@
     copy the filter settings, but the settings are not "linked" - so if you
     then change the sound filter again, existing instances will not receive
     the changes. This works the same as 'volume', 'pitch' etc.
+
+ -> Changing an instance's filter settings will cause the sound to pop as the
+    filters are re-initialized with the new settings, so be mindful of easing
+    in and out of filter changes.
+
+ -> Changing a kind's filter while there are instances of that kind active
+    will cause the same kinds of pops.
     
     
     Available filters:
