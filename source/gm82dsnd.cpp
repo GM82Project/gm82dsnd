@@ -271,6 +271,7 @@ double floorpo2(double val) {
     int BUFFERLENGTH;
     int BUFFERSAFE;
     bool MIXER_ACTIVE;
+    double MIXER_TIMER;
 
 
 //filters
@@ -306,6 +307,7 @@ double floorpo2(double val) {
     bool SET_PERSISTENCE = true;
     bool SET_MASTERING = true;
     bool SET_LAYERING = false;
+    bool SET_MEASURE_MIXER = false;
 
 
 #pragma endregion
@@ -625,6 +627,8 @@ GMREAL __dsound_settings(double setting, double value) {
         case 3: SET_PERSISTENCE = (value>0.5); break;
         case 4: SET_MASTERING = (value>0.5); break;
         case 5: SET_LAYERING = (value>0.5); break;
+        case 99: SET_MEASURE_MIXER = (value>0.5); break;
+        case 98: return MIXER_TIMER;
     }    
     return 0;
 }
@@ -822,10 +826,19 @@ void dsound_init() {
 void dsound_thread_update() {
     //threaded; uses THREAD_MS increments
     
+    LARGE_INTEGER startt, endt;
+    LARGE_INTEGER freqdiv;
+    SoundInstance* inst;
+    
+    
     if (MIXER_ACTIVE) return;
     MIXER_ACTIVE = true;
     
-    SoundInstance* inst;
+    
+    if (SET_MEASURE_MIXER) {        
+        QueryPerformanceFrequency(&freqdiv); 
+        QueryPerformanceCounter(&startt);
+    }
     
     REPEAT(kind, NUM_KINDS) REPEAT(i, INSTANCE_COUNT) {
         inst = &sound_instances[kind][i];
@@ -857,6 +870,11 @@ void dsound_thread_update() {
             
             inst->busy = false;
         }
+    }
+    
+    if (SET_MEASURE_MIXER) {
+        QueryPerformanceCounter(&endt);
+        MIXER_TIMER = (DOUBLE)(((endt.QuadPart - startt.QuadPart) * 1000000) / freqdiv.QuadPart);
     }
     
     MIXER_ACTIVE = false;
@@ -1771,10 +1789,6 @@ inline void looper_backward(double* pc, bool* mixing) {
 void dsound_mixer_thread(SoundInstance* inst) {
     //mixes one active instance into its dsound buffer
     
-    /** /
-    ULONGLONG now;
-    QueryPerformanceCounter((LARGE_INTEGER*)&now);
-    /**/
     
     //restores a lost buffer
         DWORD status;
@@ -2031,12 +2045,6 @@ void dsound_mixer_thread(SoundInstance* inst) {
             lock_chunk1, lock_size1,
             lock_chunk2, lock_size2
         );
-    
-    /** /
-    ULONGLONG again;
-    QueryPerformanceCounter((LARGE_INTEGER*)&again);
-        timer = (double)(again-now);
-    /**/
 }
 
 
