@@ -3,7 +3,7 @@
 	"folder": "gm82",
 	"version": "0.1",
 	"author": "renex",
-	"date": "11/12/2026",
+	"date": "15/12/2026",
 	"license": "Free to use, also for commercial games.",
 	"description": "A modern audio engine for Game Maker 8.2.",
 	"helpfile": "",
@@ -961,7 +961,7 @@
 					"hidden": false
 				},
 				{
-					"name": "dsound_pop_filter",
+					"name": "dsound_phase_pan",
 					"value": "6",
 					"hidden": false
 				},

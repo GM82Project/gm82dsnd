@@ -241,6 +241,7 @@ double floorpo2(double val) {
         int loop_count;
         float volume;
         float pan;
+        float pan_itd;
         float pitch;
         float fade_from;
         float fade_to;
@@ -303,14 +304,14 @@ double floorpo2(double val) {
     int KIND_FILTER[NUM_KINDS][NUM_FILTER_SLOTS];
     Filter KIND_FILTER_SETTINGS[NUM_KINDS][NUM_FILTER_SLOTS];
     
-    bool  SET_LIN_VOLUME = true;
-    bool  SET_SCHEDULER = true;
-    bool  SET_REUSE_SNDIDS = true;
-    bool  SET_PERSISTENCE = true;
-    bool  SET_MASTERING = true;
-    bool  SET_LAYERING = false;
-    bool  SET_MEASURE_MIXER = false;
-    float SET_POP_FILTER = 0.05f;
+    bool SET_LIN_VOLUME = true;
+    bool SET_SCHEDULER = true;
+    bool SET_REUSE_SNDIDS = true;
+    bool SET_PERSISTENCE = true;
+    bool SET_MASTERING = true;
+    bool SET_LAYERING = false;
+    bool SET_MEASURE_MIXER = false;
+    bool SET_PHASE_PAN = true;
 
 
 #pragma endregion
@@ -630,7 +631,7 @@ GMREAL __dsound_settings(double setting, double value) {
         case 3: SET_PERSISTENCE = (value>0.5); break;
         case 4: SET_MASTERING = (value>0.5); break;
         case 5: SET_LAYERING = (value>0.5); break;
-        case 6: SET_POP_FILTER = max(0,min(0.3,value));
+        case 6: SET_PHASE_PAN = (value>0.5);
         case 99: SET_MEASURE_MIXER = (value>0.5); break;
         case 98: return MIXER_TIMER;
     }    
@@ -1423,6 +1424,7 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     inst->dying_ms = 0;
     inst->sample_left = 0;
     inst->sample_right = 0;
+    inst->pan_itd = 0;
     inst->looping = loop;
     inst->persistent = sound->persistent;
     
@@ -1748,9 +1750,9 @@ void filter_finalize(Filter* filter) {
 //---------------------------------------------------------------------------//
 #pragma region mixer
 
-double timer;
+float test;
 
-GMREAL gettime() {return timer;}
+GMREAL gettime() {return test;}
 
 
 inline double fmodwrap(double a, double b) {
@@ -1789,6 +1791,11 @@ inline void looper_backward(double* pc, bool* mixing) {
             *pc = 0;
         }
     }
+}
+
+inline float approach(float a, float b, float inc) {
+    if (a < b) return min(a + inc, b);
+    return max(a - inc, b);
 }
 
 
@@ -1850,6 +1857,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
     double pan_final;
     double pitch_final;
     float itd;
+    float pitd;
     bool mixer_enabled;
     
     //buffer
@@ -1878,7 +1886,10 @@ void dsound_mixer_thread(SoundInstance* inst) {
         
         pan_final = max(-1.0,min(1.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan));
         
-        itd = pan_final * ITD_OFFSET * inst->sound->frequency;
+        if (SET_PHASE_PAN) itd = pan_final * inst->sound->frequency * ITD_OFFSET;
+        else itd = 0;
+        
+        pitd = inst->pan_itd;
         
         mixer_enabled = (inst->pitch < MAX_PITCH && inst->pitch > -MAX_PITCH && inst->pitch != 0.0 && pc < length-1 && pc >= 0);
     
@@ -1943,12 +1954,14 @@ void dsound_mixer_thread(SoundInstance* inst) {
             int addr,addr_r;
             float frac;
             
+            pitd = approach(pitd, itd, 0.025f);
+            
             addr = (
                 (int)pc
             ) * 2;
             addr_r = (
                 (int)(
-                    fmodwrap(pc + itd - LOOPER_A, LOOPER_LENGTH)
+                    fmodwrap(pc + pitd - LOOPER_A, LOOPER_LENGTH)
                 +   LOOPER_A
                 )
             ) * 2;
@@ -1978,7 +1991,7 @@ void dsound_mixer_thread(SoundInstance* inst) {
                 ) * 2;
                 addr_r = (
                     (int)(
-                        fmodwrap(pc + itd - LOOPER_A, LOOPER_LENGTH)
+                        fmodwrap(pc + pitd - LOOPER_A, LOOPER_LENGTH)
                     +   LOOPER_A
                     )
                 ) * 2;
@@ -1995,11 +2008,11 @@ void dsound_mixer_thread(SoundInstance* inst) {
             filter_instance[i](filter_inst_settings[i], &mix_left, &mix_right);
         }
         
-        inst->sample_left  = lerp(mix_left, inst->sample_left, SET_POP_FILTER);
-        inst->sample_right = lerp(mix_right, inst->sample_right, SET_POP_FILTER);
+        //inst->sample_left  = lerp(mix_left, inst->sample_left, SET_POP_FILTER);
+        //inst->sample_right = lerp(mix_right, inst->sample_right, SET_POP_FILTER);
         
-        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767 * inst->sample_left);
-        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767 * inst->sample_right);
+        TertiaryBuffer[sample*2 + 0] = (int16_t)(32767 * mix_left);
+        TertiaryBuffer[sample*2 + 1] = (int16_t)(32767 * mix_right);
     }
     
     
@@ -2007,6 +2020,9 @@ void dsound_mixer_thread(SoundInstance* inst) {
     
     
     inst->play_cursor = pc;
+    inst->pan_itd = pitd;
+    
+    test=pitd;
     
     if (pc >= LOOPER_BUFLENGTH || pc < 0) {
         //done writing buffer data; kill instance
