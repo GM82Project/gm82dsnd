@@ -185,8 +185,6 @@ double floorpo2(double val) {
     #define ERROR_FAIL_LOAD     (-3)
     #define ERROR_NO_SPACE      (-4)
     
-    HRESULT RESULT;
-
 
 //objects
     struct Filter {
@@ -221,9 +219,9 @@ double floorpo2(double val) {
         float pan;
         float pitch;
         bool exists = false;
+        bool preload;
         bool loaded;
         bool persistent;
-        bool preload;
         int filter[NUM_FILTER_SLOTS];
         Filter filter_settings[NUM_FILTER_SLOTS];
     };
@@ -336,7 +334,7 @@ double floorpo2(double val) {
     void dsound_load_builtin(int);
     int dsound_add_file(char*, int);
     int dsound_add_mem(uint8_t*, int, int);
-    int dsound_add_mem_index(int, uint8_t*, int, int);
+    int dsound_add_mem_index(int, uint8_t*, int, int, double, double);
 
 //instance control
     int dsound_play(int, bool, double, double, double);
@@ -432,13 +430,11 @@ int system_get_primary_samplerate() {
 
     pEnumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &pDevice);
 
-    RESULT = pDevice->OpenPropertyStore(STGM_READ, &store);
-    if (FAILED(RESULT)) {
+    if (FAILED(pDevice->OpenPropertyStore(STGM_READ, &store))) {
         return 48000;
     }
 
-    RESULT = store->GetValue(PKEY_AudioEngine_DeviceFormat, &prop);
-    if (FAILED(RESULT)) {
+    if (FAILED(store->GetValue(PKEY_AudioEngine_DeviceFormat, &prop))) {
         return 48000;
     }
 
@@ -761,8 +757,6 @@ void dsound_init() {
     //directsound
         SYSTEM_SAMPLE_RATE = system_get_primary_samplerate();
         
-        //debug_message(L"system sample %i",SYSTEM_SAMPLE_RATE);
-        
         vibe_check(DirectSoundCreate(nullptr, &Device, nullptr));
         
         //you're supposed to use your application's window here but the
@@ -775,6 +769,7 @@ void dsound_init() {
             DSSCL_PRIORITY
         ));
     
+        //start primary output buffer
         vibe_check(Device->CreateSoundBuffer(
             describe_buffer(
                 DSBCAPS_PRIMARYBUFFER,
@@ -793,7 +788,7 @@ void dsound_init() {
         TertiaryBuffer = (int16_t*)malloc(sizeof(int16_t) * BUFFERLENGTH * 2);
     
     
-    //set up timer callback
+    //set up timer callback for our mixer thread
         timeSetEvent(
             THREAD_MS,
             THREAD_MS,
@@ -811,6 +806,7 @@ void dsound_init() {
     
     //load builtin sounds
         REPEAT(i, BUILTIN_COUNT) if ((*gm_sound_mem)[i] != nullptr) {
+            //TODO: handle preload flag
             dsound_load_builtin(i);
         }
         LAST_SND_ID = BUILTIN_COUNT;
@@ -868,7 +864,7 @@ void dsound_thread_update() {
                 inst->dying_ms += THREAD_MS;
             }
             if (inst->fading) {
-                //upkeep instance fading
+                //TODO: upkeep instance fading
             }
             
             if (inst->exists) dsound_mixer_thread(inst);
@@ -899,7 +895,6 @@ void dsound_frame_update(int frame_ms) {
                 //update buffer properties
                 double volume_final = KIND_VOLUME[inst->sound->kind] * inst->sound->volume * inst->volume * VOLUME;
                 double pan_final = max(-2.0,min(2.0,KIND_PAN[inst->sound->kind] + inst->sound->pan + inst->pan))*0.5;
-                //double pitch_final = inst->sound->pitch * inst->pitch;
                 
                 inst->buffer->SetVolume(dsound_volume_formula(volume_final));
                 inst->buffer->SetPan(dsound_pan_formula(pan_final));
@@ -968,12 +963,11 @@ int dsound_sound_from_instance(int unknown_id) {
     //is sound
     if (unknown_id < 0) return ERROR_NON_EXIST;
     if (!sound_resources[unknown_id].exists) return ERROR_NON_EXIST;
+    
     return unknown_id;
 }
 
-bool dsound_instance_from_iid(
-    int iid, int* get_kind, int* get_index, SoundInstance** get_inst
-) {
+bool dsound_instance_from_iid(int iid, int* get_kind, int* get_index, SoundInstance** get_inst) {
     //finds an instance given its unique instance id
     
     *get_kind = ERROR_NON_EXIST;
@@ -987,6 +981,7 @@ bool dsound_instance_from_iid(
             *get_kind = kind;
             *get_index = i;
             *get_inst = inst;
+            
             return true;
         }
     }
@@ -995,7 +990,7 @@ bool dsound_instance_from_iid(
 }
 
 LONG dsound_volume_formula(double vol) {
-    //decode log volume used by directsound
+    //encode logarithmic volume used by directsound
     
     if (!SET_LIN_VOLUME) return (LONG)(-10000.0 * (1.0-vol));
     
@@ -1003,7 +998,7 @@ LONG dsound_volume_formula(double vol) {
 }
 
 LONG dsound_pan_formula(double pan) {
-    //decode log pan used by directsound
+    //encode logarithmic pan used by directsound
     
     if (pan>=0) return (LONG)(-3333.3 * log10(max(0.001,min(1.0,1.0-pan))));
     else return (LONG)(3333.3 * log10(max(0.001,min(1.0,1.0+pan))));
@@ -1018,7 +1013,7 @@ void dsound_load_builtin(int index) {
     //loads a builtin sound resource
     //note: no checks because the parent function already checks everything
     
-    //grab the gm sound struct's memory stream by traversing memory
+    //grab the gm sound struct's memory stream
     GMSound* sound = (*gm_sound_mem)[index];
     TMemoryStream* memstream = sound->memstream;
     
@@ -1043,12 +1038,13 @@ void dsound_load_builtin(int index) {
         fread(buffer, size, 1, file);
         fclose(file);
         
-        dsound_add_mem_index(index, buffer, size, sound->kind);
-        
-        //apply volume and pan from the sound resource
-        sound_resources[index].volume =
-            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;
-        sound_resources[index].pan = sound->pan;
+        dsound_add_mem_index(
+            index,
+            buffer, size,
+            sound->kind,
+            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0,
+            sound->pan
+        );
         
         free(buffer);
     } else {
@@ -1056,18 +1052,14 @@ void dsound_load_builtin(int index) {
         //we can just grab it...
         dsound_add_mem_index(
             index,
-            sound->memstream->memory,
-            sound->memstream->size,
-            sound->kind
+            sound->memstream->memory, sound->memstream->size,
+            sound->kind,
+            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0,
+            sound->pan
         );
         
-        //apply volume and pan from the sound resource
-        sound_resources[index].volume =
-            pow(10.0, sound->volume * 3.0 - 1.0) / 100.0;
-        sound_resources[index].pan = sound->pan;
-        
         //we should also destroy it to save memory
-        //note: if preloading is implemented, remove this
+        //TODO: if preloading is implemented, remove this
         YY_sound_free(index);
     }
 }
@@ -1101,7 +1093,7 @@ int dsound_add_mem(uint8_t* buffer, int length, int kind) {
     if (id < 0) return id;
     
     //add the sound.
-    id = dsound_add_mem_index(id, buffer, length, kind);
+    id = dsound_add_mem_index(id, buffer, length, kind, 1.0, 0.0);
     
     //I am error.
     if (id<0) return id;
@@ -1112,7 +1104,7 @@ int dsound_add_mem(uint8_t* buffer, int length, int kind) {
     return id;
 }
 
-int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
+int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind, double set_vol, double set_pan) {
     //adds a new sound resource from a buffer, in a specific index slot
     
     LPDIRECTSOUNDBUFFER secbuffer;
@@ -1342,8 +1334,8 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind) {
     sound->loaded = true;
     sound->persistent = false;
     sound->frequency = samplerate;
-    sound->volume = 1.0;
-    sound->pan = 0.0;
+    sound->volume = set_vol;
+    sound->pan = set_pan;
     sound->pitch = 1.0;
     sound->inst_count = 0;
     
@@ -1365,6 +1357,8 @@ inline void internal_instance_wait(SoundInstance* inst) {
 }
 
 int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
+    //TODO: this function is hideous
+    
     SoundResource* sound = &sound_resources[index];
     if (!sound->exists) return ERROR_NON_EXIST;
     
@@ -1451,6 +1445,8 @@ int dsound_play(int index, bool loop, double vol, double pan, double pitch) {
     return inst->index;
 }
 
+//TODO: the following functions need comments
+
 bool dsound_exists(int index) {
     if (index < 0) return false;
     if (index >= RESOURCE_COUNT) {
@@ -1473,9 +1469,7 @@ void dsound_stop(int index) {
 void dsound_inst_start(SoundInstance* inst) {
     if (!inst->playing) {
         internal_instance_wait(inst);
-        RESULT = inst->buffer->Play(0, 0, DSBPLAY_LOOPING);
-        
-        if (SUCCEEDED(RESULT))
+        if (SUCCEEDED(inst->buffer->Play(0, 0, DSBPLAY_LOOPING)))
             inst->playing = true;
     }
 }
@@ -1567,6 +1561,8 @@ void dsound_stop_all() {
 }
 
 void dsound_filter_clear(int index) {
+    //removes all filters from an instance or sound
+    
     if (index < 0) return;
     if (index >= RESOURCE_COUNT) {
         int kind, iid;
@@ -1814,8 +1810,11 @@ void dsound_mixer_thread(SoundInstance* inst) {
     //get tape position, calculate size to write
         DWORD play_head_bytes, write_head_bytes;
         
-        RESULT = inst->buffer->GetCurrentPosition(&play_head_bytes, &write_head_bytes);
-        if (FAILED(RESULT)) return;
+        if (FAILED(
+            inst->buffer->GetCurrentPosition(&play_head_bytes, &write_head_bytes))
+        ) { 
+            return;
+        }
         
         int play_head = play_head_bytes / 4;
         int write_head;
@@ -2042,15 +2041,13 @@ void dsound_mixer_thread(SoundInstance* inst) {
         void* lock_chunk2;
         DWORD lock_size2;
         
-        RESULT = inst->buffer->Lock(
+        if (FAILED(inst->buffer->Lock(
             inst->write_cursor*4, //in bytes
             samples*4, //in bytes
             &lock_chunk1, &lock_size1,
             &lock_chunk2, &lock_size2,
             0
-        );
-        
-        if (FAILED(RESULT)) return;
+        ))) return;
         
         inst->write_cursor = (inst->write_cursor + samples) % BUFFERLENGTH;
     

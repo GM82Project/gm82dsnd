@@ -788,7 +788,7 @@
   - buffer add raw and etc
   - instance 3d sound computation in frame update
   - instance fading upkeep in timer routine
-  - filter clear function
+  - move all the logic in the game maker shim to internal api functions
 
 
 -------------------------------------------------------------------------------
@@ -797,16 +797,7 @@
   -----------
 
 
-  HRESULT hr;
-  DWORD dwResults;
-  LPDIRECTSOUNDBUFFER8 secbuffer8 = (LPDIRECTSOUNDBUFFER8)secbuffer;       
-  DSEFFECTDESC dsEffect;
-  memset(&dsEffect, 0, sizeof(DSEFFECTDESC));
-  dsEffect.dwSize = sizeof(DSEFFECTDESC);
-  dsEffect.dwFlags = 0;
-  dsEffect.guidDSFXClass = GUID_DSFX_STANDARD_ECHO;
-  vibe_check(secbuffer8->SetFX(1, &dsEffect, &dwResults));
-  vibe_check(secbuffer8->Play(0, 0, 0));
+  - hehehe
 
 
 -------------------------------------------------------------------------------
