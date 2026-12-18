@@ -1122,6 +1122,22 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind, double s
         
         auto format = (RiffWaveFmt*)buffer;
         
+        //debug_message(L"format tag: %i",format->Format);
+        switch (format->Format) {
+            case 0x1: goto WAV_CORRECT;
+            case 0x55: goto MP3_FALLBACK;
+            case 0x674f:
+            case 0x6750:
+            case 0x6751:
+            case 0x676f:
+            case 0x6770:
+            case 0x6771: goto OGG_FALLBACK;
+            
+            default: return ERROR_FAIL_LOAD;
+        }
+        
+        WAV_CORRECT:
+        
         data = (buffer + 16);
         data_length = format->FormatLength;
         
@@ -1133,8 +1149,9 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind, double s
                 memcmp("data", data - 4, 4) != 0
              && data - buffer < length - 16
             );
-            data += 4;
-    
+            data += 4;        
+        
+        
         samplerate = format->SampleRate;
         channels = format->Channels;
         bits = format->BitsPerSample;
@@ -1174,6 +1191,8 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind, double s
         }
     } else if (memcmp("Ogg",buffer,3)==0) {
         //read ogg
+        OGG_FALLBACK:
+        
         mode = 1;
 
         int16_t* ogg_data = nullptr;
@@ -1206,6 +1225,8 @@ int dsound_add_mem_index(int id, uint8_t* buffer, int length, int kind, double s
     ||  (buffer[0] == 0xff && buffer[1] == 0xfb) //check for file w/o id3 tag
     ) {
         //read mp3
+        MP3_FALLBACK:
+        
         mode = 2;
         
         mp3dec_t mp3d;
